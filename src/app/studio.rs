@@ -1,6 +1,7 @@
-//! The studio (`gravity_studio`): the character editor and the sprite region
-//! editor as a program of their own, opened from a page of its own (closing
-//! an editor comes back to it); and, in the game, the buttons that open it.
+//! The studio (`gravity_studio`): the character editor, the sprite region
+//! editor and the Sonic game's sounds as a program of their own, opened
+//! from a page of its own (closing an editor comes back to it); and, in the
+//! game, the buttons that open it.
 //!
 //! The studio keeps what it makes where the game finds it (`characters/`,
 //! `sonic/`), and never writes the game's settings but for *Use in the
@@ -19,33 +20,39 @@ use crate::ui::widgets::{button, draw_button};
 enum Open {
     Characters,
     Regions(Option<Owner>),
+    Sounds,
 }
 
 /// Where things are on the studio's page.
 struct Home {
     characters: Rect,
     regions: Rect,
+    sounds: Rect,
     owners: Vec<(Rect, Owner)>,
     quit: Rect,
 }
 
 fn home_layout() -> Home {
     let (sw, sh) = (screen_width(), screen_height());
-    let w = ((sw - 3.0 * 40.0) / 2.0).clamp(260.0, 440.0);
-    let h = (sh - 330.0).clamp(220.0, 320.0);
-    let x0 = (sw - 2.0 * w - 40.0) / 2.0;
+    let gap = 24.0;
+    let w = ((sw - 4.0 * gap) / 3.0).clamp(220.0, 380.0);
+    let h = (sh - 370.0).clamp(220.0, 320.0);
+    let x0 = (sw - 3.0 * w - 2.0 * gap) / 2.0;
     let y = 150.0;
-    let characters = Rect::new(x0, y, w, h);
-    let regions = Rect::new(x0 + w + 40.0, y, w, h);
-    let n = Owner::ALL.len() as f32;
-    let bw = (w - (n - 1.0) * 6.0) / n;
+    let card = |k: f32| Rect::new(x0 + k * (w + gap), y, w, h);
+    let (characters, regions, sounds) = (card(0.0), card(1.0), card(2.0));
+    // The sheets to open straight away: two rows of three.
+    let bw = (w - 2.0 * 6.0) / 3.0;
     let owners = Owner::ALL
         .into_iter()
         .enumerate()
-        .map(|(k, o)| (Rect::new(regions.x + k as f32 * (bw + 6.0), regions.bottom() + 12.0, bw, 30.0), o))
+        .map(|(k, o)| {
+            let (col, row) = ((k % 3) as f32, (k / 3) as f32);
+            (Rect::new(regions.x + col * (bw + 6.0), regions.bottom() + 12.0 + row * 36.0, bw, 30.0), o)
+        })
         .collect();
     let quit = Rect::new(sw - 96.0, 18.0, 80.0, 32.0);
-    Home { characters, regions, owners, quit }
+    Home { characters, regions, sounds, owners, quit }
 }
 
 impl App {
@@ -70,12 +77,17 @@ impl App {
             open = Some(Open::Characters);
         } else if is_key_pressed(KeyCode::R) {
             open = Some(Open::Regions(None));
+        } else if is_key_pressed(KeyCode::S) {
+            open = Some(Open::Sounds);
         }
         if button(l.characters, &mut input) {
             open = Some(Open::Characters);
         }
         if button(l.regions, &mut input) {
             open = Some(Open::Regions(None));
+        }
+        if button(l.sounds, &mut input) {
+            open = Some(Open::Sounds);
         }
         for &(r, o) in &l.owners {
             if button(r, &mut input) {
@@ -91,6 +103,7 @@ impl App {
         match open {
             Some(Open::Characters) => self.open_chars(None),
             Some(Open::Regions(o)) => self.open_regions(o),
+            Some(Open::Sounds) => self.open_sounds(),
             None => {}
         }
     }
@@ -101,7 +114,7 @@ impl App {
         gradient_v(0.0, 0.0, sw, sh * 0.5, Color::new(0.11, 0.1, 0.2, 1.0), Color::new(0.05, 0.05, 0.09, 1.0));
         let t = get_time() as f32;
         text_bold_centered(&format!("{} Studio", crate::config::APP_NAME), sw / 2.0, 62.0, 30.0, TEXT);
-        let line = "Characters of your own and the sprite sheets: made here, played in the game";
+        let line = "Characters of your own, the sprite sheets and the sounds: made here, played in the game";
         text_centered(line, sw / 2.0, 98.0, 14.0, TEXT_DIM);
         draw_button(l.quit, "Quit", l.quit.contains(m), false, 1.0);
 
@@ -157,6 +170,30 @@ impl App {
         }
         for &(b, o) in &l.owners {
             draw_button(b, o.short(), b.contains(m), false, 1.0);
+        }
+
+        // Sounds: a waveform for each of the game's sounds, the ones that
+        // play from files lit.
+        let r = l.sounds;
+        self.home_card(r, "Sounds", "S", m);
+        let pack = self.audio.pack();
+        let from_files = pack.clips.len();
+        let n = crate::audio::pack::Cue::ALL.len();
+        let band = Rect::new(r.x + 24.0, r.y + 70.0, r.w - 48.0, r.h * 0.42);
+        let bar = band.w / n as f32;
+        for (k, cue) in crate::audio::pack::Cue::ALL.into_iter().enumerate() {
+            let lit = pack.clips.contains_key(&cue);
+            let wave = ((k as f32 * 1.7 + t * 3.0).sin() * 0.35 + 0.55) * band.h;
+            let x = band.x + k as f32 * bar;
+            let c = if lit { ACCENT_HI } else { Color::new(0.35, 0.37, 0.5, 1.0) };
+            draw_rectangle(x + 1.0, band.y + (band.h - wave) / 2.0, (bar - 2.0).max(1.0), wave, c);
+        }
+        let about = match from_files {
+            0 => format!("The game's {n} Sonic sounds: its own, or your sound files (a Sonic 1 rip, WAVs…)"),
+            k => format!("The game's {n} Sonic sounds  ·  {k} play from your files"),
+        };
+        for (i, s) in crate::ui::library::wrap(&about, r.w - 48.0, 13.0).iter().take(2).enumerate() {
+            text(s, r.x + 24.0, r.bottom() - 46.0 + i as f32 * 18.0, 13.0, TEXT_DIM);
         }
 
         let folder = crate::config::config_dir().map(|d| d.display().to_string()).unwrap_or_default();
@@ -295,6 +332,7 @@ impl App {
         let played = self.s.character.key();
         custom::reload();
         self.load_sonic_sheet();
+        self.audio.reload_pack();
         let chosen = Settings::load().character;
         if chosen.key() != named {
             // *Use in the game* chose one.
@@ -306,7 +344,7 @@ impl App {
                 run.sonic.become_character(c);
             }
         }
-        self.toasts.success("Studio closed: characters and sprite sheets read again");
+        self.toasts.success("Studio closed: characters, sprite sheets and sounds read again");
     }
 
     /// *Use in the game* in the studio: the game plays as `c` from now on
@@ -327,6 +365,7 @@ impl App {
 pub fn studio_arg(arg: &str) -> Option<StudioStart> {
     match arg {
         "--characters" => Some(StudioStart::Characters),
+        "--sounds" => Some(StudioStart::Sounds),
         "--sprite-regions" => Some(StudioStart::Regions(None)),
         a => {
             let who = a.strip_prefix("--sprite-regions=")?;
@@ -345,6 +384,7 @@ pub fn studio_arg(arg: &str) -> Option<StudioStart> {
 pub enum StudioStart {
     Characters,
     Regions(Option<Owner>),
+    Sounds,
 }
 
 impl App {
@@ -353,6 +393,7 @@ impl App {
         match start {
             StudioStart::Characters => self.open_chars(None),
             StudioStart::Regions(o) => self.open_regions(o),
+            StudioStart::Sounds => self.open_sounds(),
         }
     }
 
@@ -362,6 +403,11 @@ impl App {
         match start {
             StudioStart::Characters => self.edit_characters_or_studio(),
             StudioStart::Regions(o) => self.edit_regions_or_studio(o),
+            StudioStart::Sounds => {
+                if !self.launch_studio(&["--sounds".to_string()]) {
+                    self.open_sounds();
+                }
+            }
         }
     }
 }
@@ -373,6 +419,7 @@ mod tests {
     #[test]
     fn the_studio_is_started_on_an_editor_by_its_arguments() {
         assert_eq!(studio_arg("--characters"), Some(StudioStart::Characters));
+        assert_eq!(studio_arg("--sounds"), Some(StudioStart::Sounds));
         assert_eq!(studio_arg("--sprite-regions"), Some(StudioStart::Regions(None)));
         assert_eq!(
             studio_arg("--sprite-regions=Tails"),

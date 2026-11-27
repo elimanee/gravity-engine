@@ -75,6 +75,7 @@ mod select;
 mod skins;
 mod soft;
 mod sonic;
+mod sounds;
 mod special;
 mod studio;
 mod terrain;
@@ -201,6 +202,8 @@ pub struct App {
     char_test: Option<chars::CharTest>,
     /// The terrain editor (over the sprite region editor's Zone tab).
     terrain_ed: Option<terrain::TerrainEditor>,
+    /// The studio's *Sounds* page (over the whole screen).
+    sounds_page: Option<sounds::SoundsPage>,
     /// This is the studio (`gravity_studio`), not the game: its page shows
     /// when no editor is open, and the game's settings are not saved.
     studio: bool,
@@ -358,6 +361,7 @@ impl App {
             chars: None,
             char_test: None,
             terrain_ed: None,
+            sounds_page: None,
             studio: false,
             #[cfg(not(target_arch = "wasm32"))]
             studio_child: None,
@@ -521,6 +525,11 @@ impl App {
         }
         if self.chars.is_some() && self.char_test.is_none() {
             self.chars_frame(dt);
+            self.audio.tick();
+            return;
+        }
+        if self.sounds_page.is_some() {
+            self.sounds_frame(dt);
             self.audio.tick();
             return;
         }
@@ -1386,6 +1395,7 @@ impl App {
                 self.toggle_sonic(at);
             }
             Action::LoadSonicSheet => self.pick_sonic_sheet(),
+            Action::LoadSonicSounds => self.add_sounds(),
             Action::EditSpriteRegions => self.edit_regions_or_studio(None),
             Action::LevelContinue => self.level_continue(),
             Action::OpenAct(i) => self.open_act(i),

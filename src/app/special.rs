@@ -4,6 +4,7 @@
 
 use super::*;
 use crate::audio::music::Jingle;
+use crate::audio::pack::Cue;
 use crate::audio::sfx::Sound;
 use crate::special::{self, Event, Outcome, Stage};
 
@@ -19,7 +20,7 @@ impl App {
         let Some(i) = special::next_missing(self.s.emeralds) else { return };
         self.stop_game();
         self.special = Some(SpecialRun { stage: Stage::new(i), then });
-        self.sound(Sound::Warp, vec2(screen_width() / 2.0, screen_height() / 2.0), 0.8);
+        self.cue(Cue::SpecialStage, vec2(screen_width() / 2.0, screen_height() / 2.0), 0.8);
     }
 
     /// Special stage `i` on its own (`--special-stage`).
@@ -53,10 +54,10 @@ impl App {
         for e in events {
             match e {
                 Event::Blue => self.sound(Sound::Sphere, centre, 0.35),
-                Event::Ring => self.sound(Sound::Ring, centre, 0.4),
-                Event::Bumper => self.sound(Sound::Bumper, centre, 0.6),
-                Event::Spring => self.sound(Sound::Spring, centre, 0.6),
-                Event::Jump => self.sound(Sound::Jump, centre, 0.4),
+                Event::Ring => self.cue(Cue::Ring, centre, 0.4),
+                Event::Bumper => self.cue(Cue::Bumper, centre, 0.6),
+                Event::Spring => self.cue(Cue::Spring, centre, 0.6),
+                Event::Jump => self.cue(Cue::Jump, centre, 0.4),
                 Event::Won => {
                     self.s.emeralds |= 1 << index;
                     self.keep_settings();

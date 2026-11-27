@@ -396,6 +396,8 @@ pub enum Effect {
     ExtraLife,
     Post(Vec2),
     Goal(Vec2),
+    /// The tally has counted the bonuses into the score.
+    Tallied,
     Cleared,
     Shot(Vec2),
     BombBlast(Vec2),
@@ -973,12 +975,16 @@ impl Game {
                 tally.t += dt;
                 if tally.t > 1.0 {
                     // Count the bonuses into the score.
+                    let left = tally.time_bonus + tally.ring_bonus;
                     let step = ((dt * 30_000.0) as u32).max(100);
                     let a = tally.time_bonus.min(step);
                     let b = tally.ring_bonus.min(step);
                     tally.time_bonus -= a;
                     tally.ring_bonus -= b;
                     self.score += a + b;
+                    if left > 0 && tally.time_bonus + tally.ring_bonus == 0 {
+                        out.push(Effect::Tallied);
+                    }
                 }
                 self.phase = Phase::Cleared(tally);
                 self.update_world(dt, world, solid, sonic, &mut out, false);

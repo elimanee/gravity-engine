@@ -6,8 +6,8 @@ A 2D physics sandbox (Rust, macroquad 0.4, rapier2d) that grew a Sonic game
 
 Two programs on one library (`src/lib.rs`): the game (`gravity_engine`,
 `src/main.rs`) and **the studio** (`gravity_studio`,
-`src/bin/gravity_studio.rs`: the character editor and the sprite region
-editor, opened from a page of their own). In the game, their buttons open
+`src/bin/gravity_studio.rs`: the character editor, the sprite region
+editor and the Sonic game's sounds, opened from a page of their own). In the game, their buttons open
 the studio found beside it (`src/app/studio.rs`); the web version only
 builds the game and keeps the editors in it.
 
@@ -24,13 +24,15 @@ builds the game and keeps the editors in it.
 
 The owner plays with Sega / fan sprite sheets (Sonic, Tails, Knuckles, Amy,
 Sonic.exe, the Green Hill Zone objects sheet, NinjaCakes' Green Hill-style
-tileset…) and 3D model packs (SRB2 MD3
+tileset…), 3D model packs (SRB2 MD3
 packs such as Jeck Jims', which also hold Mario and others; 2011X's
-Sonic.exe "RAGE" model). **None of them may go into the repository, its
-releases, its docs or its tests**, not even resized or cropped.
+Sonic.exe "RAGE" model) and sound rips (Mr Lange's Sonic 1 sound effects,
+`S1_A0.wav`…). **None of them may go into the repository, its
+releases, its docs or its tests**, not even resized, cropped or cut.
 
 - The game reads them at run time from `~/.config/gravity_engine/sonic/`
-  (sheets, `zone.png`, and for 3D a pack's `models.dat` + `models/`).
+  (sheets, `zone.png`, for 3D a pack's `models.dat` + `models/`, and the
+  sounds in `sonic/sounds/`).
 - Everything they draw has a built-in stand-in (shapes, the game's own
   drawing, generated sheets); the game must work fully without them.
 - Screenshots in `docs/screenshots/` are made **without** them (a scratch
@@ -38,7 +40,8 @@ releases, its docs or its tests**, not even resized or cropped.
 - To try them, copy them into a scratch config folder only (see *Trying it*),
   never under the working tree. Before every commit, check
   `git diff --cached --name-only` for `.md3`, `_blend.png`, `models.dat`,
-  sheets and archives.
+  sheets, `.wav` and archives. Tests and doc screenshots that need sound
+  files make their own (`pack::encode_wav`, a generated tone).
 
 ## Checks (all must pass before a push)
 
@@ -127,6 +130,10 @@ player sees, not the code.
   shapes).
 - `src/physics/`, `src/ui/`, `src/audio/` — the sandbox's physics, the
   interface, sound and music (all synthesised or the player's own files).
+  The Sonic game plays its sounds as cues (`audio/pack.rs`: each cue's
+  file found by name, by Sonic 1 sound test number or chosen in
+  `sounds.json`, else the synthesised one); the studio's Sounds page is
+  `app/sounds.rs`.
 
 Tests that guard gameplay and must stay green: the 2D generator's
 (`library::procedural`), the characters' (`sonic`), and the 3D ones,

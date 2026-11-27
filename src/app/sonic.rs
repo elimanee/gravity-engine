@@ -3,6 +3,7 @@
 //! by the camera, and picked up and thrown with the pointer.
 
 use super::*;
+use crate::audio::pack::Cue;
 use crate::audio::sfx::Sound;
 use crate::sonic::sheet::{Sheet, Sheets};
 use crate::sonic::{art, Character, Event, Ground, Input as Pad, Sonic, FPS, MASS, SCALE};
@@ -308,23 +309,24 @@ impl App {
                         self.pad.rumble(0.6, 0.15);
                     }
                 }
-                Event::Jump => self.sound(Sound::Jump, s.pos, 0.5),
-                Event::Roll => self.sound(Sound::Dash, s.pos, 0.25),
+                Event::Jump => self.cue(Cue::Jump, s.pos, 0.5),
+                Event::Roll => self.cue(Cue::Roll, s.pos, 0.25),
                 Event::Rev => {
                     let rev = s.spindash.unwrap_or(0.0);
-                    self.sound(Sound::Rev, s.pos, 0.35 + rev * 0.04);
+                    self.cue(Cue::Rev, s.pos, 0.35 + rev * 0.04);
                 }
                 Event::Dash => {
-                    self.sound(Sound::Dash, s.pos, 0.6);
+                    self.cue(Cue::Dash, s.pos, 0.6);
                     self.pad.rumble(0.5, 0.2);
                 }
-                Event::Skid => self.sound(Sound::Skid, feet, 0.5),
+                Event::Skid => self.cue(Cue::Skid, feet, 0.5),
                 Event::Spring => {
                     self.spring_fired = Some((s.pos, get_time()));
-                    self.sound(Sound::Spring, s.pos, 0.6);
+                    self.cue(Cue::Spring, s.pos, 0.6);
                     self.pad.rumble(0.35, 0.12);
                 }
                 Event::Splash => {
+                    self.cue(Cue::Splash, s.pos, 0.5);
                     self.effects.splash(s.pos, 0.8);
                 }
                 Event::Flap => self.sound(Sound::Dash, s.pos, 0.15),
@@ -356,7 +358,7 @@ impl App {
                     }
                 }
                 Event::DoubleJump => {
-                    self.sound(Sound::Jump, s.pos, 0.45);
+                    self.cue(Cue::Jump, s.pos, 0.45);
                     if self.s.effects {
                         self.effects.dust(feet, 6.0);
                     }
@@ -450,7 +452,7 @@ impl App {
             }
         }
         if let Some(at) = got.first() {
-            self.sound(Sound::Ring, *at, 0.5);
+            self.cue(Cue::Ring, *at, 0.5);
             if let Some(run) = &mut self.sonic {
                 run.rings += got.len() as u32;
             }

@@ -2,6 +2,7 @@
 //! screen, with the keyboard or a controller; Esc goes back.
 
 use super::*;
+use crate::audio::pack::Cue;
 use crate::audio::sfx::Sound;
 use crate::three::world::{Input as Hands, Looks, Maker, Noise, World3};
 use crate::three::zone::Zone;
@@ -104,22 +105,28 @@ impl App {
         let over = t.world.over;
         let centre = vec2(screen_width() / 2.0, screen_height() / 2.0);
         for n in noises {
-            let (sound, volume) = match n {
-                Noise::Jump => (Sound::Jump, 0.4),
-                Noise::Rev => (Sound::Rev, 0.4),
-                Noise::Dash => (Sound::Dash, 0.5),
-                Noise::Skid => (Sound::Skid, 0.4),
-                Noise::Spring => (Sound::Spring, 0.6),
-                Noise::Ring => (Sound::Ring, 0.4),
-                Noise::Hurt => (Sound::Hurt, 0.6),
-                Noise::Scatter => (Sound::Scatter, 0.6),
-                Noise::Pop => (Sound::Pop, 0.7),
-                Noise::Boom => (Sound::Boom, 0.6),
-                Noise::Thud => (Sound::Pop, 0.3),
-                Noise::Shot => (Sound::Shot, 0.5),
-                Noise::Mark => (Sound::Post, 0.6),
+            let (cue, volume) = match n {
+                Noise::Jump => (Cue::Jump, 0.4),
+                Noise::Rev => (Cue::Rev, 0.4),
+                Noise::Dash => (Cue::Dash, 0.5),
+                Noise::Skid => (Cue::Skid, 0.4),
+                Noise::Spring => (Cue::Spring, 0.6),
+                Noise::Ring => (Cue::Ring, 0.4),
+                Noise::Hurt => (Cue::Hurt, 0.6),
+                Noise::Scatter => (Cue::RingLoss, 0.6),
+                Noise::Pop => (Cue::Badnik, 0.7),
+                Noise::Boom => (Cue::Explosion, 0.6),
+                Noise::Mark => (Cue::Checkpoint, 0.6),
+                Noise::Thud => {
+                    self.sound(Sound::Pop, centre, 0.3);
+                    continue;
+                }
+                Noise::Shot => {
+                    self.sound(Sound::Shot, centre, 0.5);
+                    continue;
+                }
             };
-            self.sound(sound, centre, volume);
+            self.cue(cue, centre, volume);
         }
         if over && distance > self.s.run_3d_best && bench.is_none() {
             self.s.run_3d_best = distance;

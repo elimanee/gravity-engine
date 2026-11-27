@@ -154,8 +154,9 @@ pub async fn run_studio() {
         match arg.as_str() {
             "-h" | "--help" => {
                 println!(
-                    "usage: gravity_studio [--characters | --sprite-regions[=WHO]]\n\n  \
+                    "usage: gravity_studio [--characters | --sprite-regions[=WHO] | --sounds]\n\n  \
                      --characters          open on the character editor\n  \
+                     --sounds              open on the Sonic game's sounds\n  \
                      --sprite-regions      open on the sprite region editor: a character's sheet\n                        \
                      (sonic, tails, knuckles, amy, exe, custom:NAME) or the\n                        \
                      zone's tiles (zone)\n\n\

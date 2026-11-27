@@ -25,9 +25,10 @@ A 2D physics sandbox built with Rust, [macroquad](https://github.com/not-fl3/mac
 - **The 3D zone**: green hills to roam freely, ringed by mountains, with a loop, ramps, platforms reached by springs, rings, badniks and trees, and **things to knock over**: a stack of crates, barrels and a big ball (3D physics with rapier3d). `N` drops another, `B` blows up everything near.
 - **Your own 3D models**: the characters, badniks, rings and springs can be drawn from a model pack made for *Sonic Robo Blast 2* (MD3 models, with their animations and their colours), put in your `sonic/` folder; see [3D models](#3d-models). Without one, they are built from simple shapes, as in the pictures. *(No models from any game are included.)*
 
-![The studio's page: two cards, Characters with three made-up characters running, and Sprite regions with a sheet of Sonic's pictures, one of them boxed with its centre; under it buttons for Sonic, Tails, Knuckles, Amy, Exe and the zone](docs/screenshots/studio.png)
+![The studio's page: three cards, Characters with three made-up characters running, Sprite regions with a sheet of Sonic's pictures, one of them boxed with its centre, and Sounds with a row of bars like a sound wave; under the middle one, buttons for Sonic, Tails, Knuckles, Amy, Exe and the zone](docs/screenshots/studio.png)
 
-- **The studio** (`gravity_studio`, beside the game): the character editor and the sprite region editor are a program of their own, opened on a page to choose between them. The game's buttons for them (Library → Sonic → *Characters*, *Edit sprite regions…*) open it, and the game reads the characters and sheets again when it is closed. See [The studio](#the-studio).
+- **The studio** (`gravity_studio`, beside the game): the character editor, the sprite region editor and the game's sounds are a program of their own, opened on a page to choose between them. The game's buttons for them (Library → Sonic → *Characters*, *Edit sprite regions…*) open it, and the game reads the characters, sheets and sounds again when it is closed. See [The studio](#the-studio).
+- **Sounds of your own for the Sonic game**: the jump, rings, springs, badniks, monitors, star posts, the signpost, the tally, drowning and the rest (27 sounds) can play from WAV files you provide. A rip of Sonic 1's sound effects, named by their sound test numbers (`S1_A0.wav`…), is **recognised as it is**: *Sonic sounds…* in the settings takes the WAVs or the zip they came in, and 26 of the 27 play from it at once. The studio's **Sounds** page lists them all, to listen to each and choose another file or the game's own. See [Your own sounds](#your-own-sounds). *(No sounds from any game are included.)*
 
 ![The character editor: Ember, an orange character drawn like Knuckles, gliding in the preview; beside it its colours, its physics (faster, quicker, floatier in the air) and its four moves: an air dash and a glide on the jump button, a stomp and a boost on X, and it is a ring magnet](docs/screenshots/character-editor.png)
 
@@ -185,12 +186,12 @@ While someone plays, `X` is the action button (the Winamp player is on `X` other
 
 ![The studio](docs/screenshots/studio.png)
 
-The character editor and the sprite region editor are a program of their own, **the studio** (`gravity_studio`, `gravity_studio.exe` on Windows), shipped beside the game. It opens on a page with the two: **Characters** (`C`) and **Sprite regions** (`R`), or straight onto a sheet with the buttons under it (Sonic, Tails, Knuckles, Amy, Exe, the zone). Closing an editor comes back to that page; `Esc` there quits.
+The character editor, the sprite region editor and the Sonic game's sounds are a program of their own, **the studio** (`gravity_studio`, `gravity_studio.exe` on Windows), shipped beside the game. It opens on a page with the three: **Characters** (`C`), **Sprite regions** (`R`), or straight onto a sheet with the buttons under it (Sonic, Tails, Knuckles, Amy, Exe, the zone), and **Sounds** (`S`). Closing one comes back to that page; `Esc` there quits.
 
-- What it makes is kept where the game finds it (`~/.config/gravity_engine/`: `characters/`, and the sheets and their regions in `sonic/`). It never changes the game's settings, but for **Use in game** in the character editor, which makes the game play as that character from then on.
-- In the game, Library → Sonic → *Characters* and *Edit sprite regions…* in the settings open the studio. When it is closed, the game reads the characters and the sheets again, so what was made there plays at once.
+- What it makes is kept where the game finds it (`~/.config/gravity_engine/`: `characters/`, the sheets and their regions in `sonic/`, the sounds in `sonic/sounds/`). It never changes the game's settings, but for **Use in game** in the character editor, which makes the game play as that character from then on.
+- In the game, Library → Sonic → *Characters* and *Edit sprite regions…* in the settings open the studio. When it is closed, the game reads the characters, the sheets and the sounds again, so what was made there plays at once.
 - *Try in 2D*, *Try in 3D* and the region editor's *Try* work in the studio as in the game.
-- From the command line: `gravity_studio --characters`, or `gravity_studio --sprite-regions[=WHO]` (`sonic`, `tails`, `knuckles`, `amy`, `exe`, `zone`, or `custom:NAME`). The game's own `--characters` and `--sprite-regions` open the studio too.
+- From the command line: `gravity_studio --characters`, `gravity_studio --sprite-regions[=WHO]` (`sonic`, `tails`, `knuckles`, `amy`, `exe`, `zone`, or `custom:NAME`), or `gravity_studio --sounds`. The game's own `--characters`, `--sprite-regions` and `--sounds` open the studio too.
 - Without the studio beside it (and in the web version, which cannot open programs), the game opens the editors itself, as before.
 
 ### Characters of your own
@@ -352,6 +353,17 @@ The game mode's objects can come from sheets too, picked the same way (they are 
 - `monitors.png`: the Sonic 3 *Monitors* sheet (822 × 813): its monitors when there is no `objects.png`, and the 1-up faces of Tails and Knuckles.
 
 Without them, everything is drawn with shapes.
+
+### Your own sounds
+
+![The studio's Sounds page: the game's 27 sounds in two columns, each with a play button and the file it plays: jump.wav, ring.wav, spring.wav and hurt.wav found by their names, whoosh.wav and my_boom.wav chosen for the dash, the boss hit and the explosion, the skid set to the game's own, the rest the game's own](docs/screenshots/sounds.png)
+
+The Sonic game's sounds (in the acts, your levels, the endless run, the special stages and the 3D mode) can play from WAV files of your own, kept in `~/.config/gravity_engine/sonic/sounds/`. Nothing is copied into the program: the sounds stay on your computer, and without them the game plays its own.
+
+- *Sonic sounds…* in the settings (or **Add sounds…** on the studio's Sounds page) puts WAV files there, or the WAVs of a zip.
+- A file is used for a sound when it is **named after it** (`jump.wav`, `ring.wav`, `spring.wav`, `ring_loss.wav`, `badnik.wav`, `monitor.wav`, `checkpoint.wav`, `signpost.wav`…), or when it is named by its number in **Sonic 1's sound test**, as rips of its sound effects are (`S1_A0.wav` the jump, `S1_B5.wav` a ring…): such a rip plays at once for 26 of the 27 sounds. (Sonic 1 has no spin dash to rev; that one stays the game's own, and its *dash* is the one Sonic 2's spin dash took.)
+- **Sounds** in the studio (or `gravity_studio --sounds`) lists the 27, with the file each plays. `▶` listens; `◀ ▶` steps through *Auto* (by name or number, as above), *The game's own* and each file, playing each. *Save* keeps the choices in `sounds/sounds.json`, and the game plays them at once.
+- 8, 16, 24 and 32-bit and float WAVs at any rate are read, mono or stereo. The web version keeps its own sounds.
 
 ## What's new in 2.9
 
@@ -617,7 +629,7 @@ cargo run --release                          # the game
 cargo run --release --bin gravity_studio     # the studio
 ```
 
-Command line: `gravity_engine [--no-title] [--benchmark] [FILES…]` — files can be images, audio, playlists, `.gscene` scenes, `.gchallenge` challenges or `.wsz` skins. `--act=N` and `--special-stage=N` go straight into Sonic act N (1–7) or special stage N (1–7), and `--3d=run` and `--3d=zone` into the 3D mode. `gravity_studio [--characters | --sprite-regions[=WHO]]` opens the studio on the character editor, or on the sprite region editor (`sonic`, `tails`, `knuckles`, `amy`, `exe`, `custom:NAME`, or `zone` for the zone's tiles).
+Command line: `gravity_engine [--no-title] [--benchmark] [FILES…]` — files can be images, audio, playlists, `.gscene` scenes, `.gchallenge` challenges or `.wsz` skins. `--act=N` and `--special-stage=N` go straight into Sonic act N (1–7) or special stage N (1–7), and `--3d=run` and `--3d=zone` into the 3D mode. `gravity_studio [--characters | --sprite-regions[=WHO] | --sounds]` opens the studio on the character editor, on the sprite region editor (`sonic`, `tails`, `knuckles`, `amy`, `exe`, `custom:NAME`, or `zone` for the zone's tiles), or on the game's sounds.
 
 `gravity_engine --benchmark` runs five stress scenes for a few seconds each at a fixed 60 Hz and prints the frame times (average, 95th percentile, worst), the bodies still moving, the time spent waiting for the screen and where each frame's time goes, then quits without saving anything.
 
@@ -644,7 +656,7 @@ Everything lives in `~/.config/gravity_engine/` (or `$XDG_CONFIG_HOME/gravity_en
 | `challenges/` | Challenges made in the editor (`.gchallenge`), listed in Library → *My challenges* |
 | `levels/` | Sonic levels made in the level editor (`.gscene`), listed in Library → *Sonic* |
 | `characters/` | Your own characters, made in the character editor (one `.json` each: name, look, colours, physics, moves, 3D model) |
-| `sonic/` | Your sprite sheets for Sonic, Tails, Knuckles, Amy, Sonic.exe, your own characters (`custom-<name>.png`), the game's objects and the zone (`zone.png`), and the regions edited on them (`<character>.regions.json`, `zone.regions.json`; see *Sonic sprite sheets*); and a 3D model pack for the 3D mode (`models.dat` and `models/`; see *3D models*) |
+| `sonic/` | Your sprite sheets for Sonic, Tails, Knuckles, Amy, Sonic.exe, your own characters (`custom-<name>.png`), the game's objects and the zone (`zone.png`), and the regions edited on them (`<character>.regions.json`, `zone.regions.json`; see *Sonic sprite sheets*); a 3D model pack for the 3D mode (`models.dat` and `models/`; see *3D models*); and the game's sounds from your files (`sounds/`, with the choices made in the studio in `sounds/sounds.json`; see *Your own sounds*) |
 | `skins/` | Extra Winamp / Audacious skins (`.wsz` files or folders) for the classic player |
 | `sgdb_key` | SteamGridDB API key for the logo fetcher (or set `SGDB_API_KEY`) |
 
@@ -686,14 +698,15 @@ src/
 ├── profile.rs         the benchmark's frame profiler
 ├── window_tracker.rs  window shake
 ├── audio/             tracker modules, streams, playlists, the visualizer's analyzer, sound effects,
-│                      Sonic's music, and the sound output (rodio, or WebAudio in the browser)
+│                      Sonic's music, the Sonic game's sounds from the player's WAV files, and the
+│                      sound output (rodio, or WebAudio in the browser)
 ├── physics/           world, objects, tools, links, zones, water, grains, soft bodies, gadgets, magnets,
 │                      planets, fracture, border modes
 └── ui/                theme, widgets, HUD, drawer, tool card, menus, properties panel, overlays, title screen
 web/                   the web version's page, its WebAudio / storage plugin and build script
 ```
 
-`cargo test` runs the unit tests (decoding, shapes, drawings, links, glue, motors, conveyors, magnets, zones, water, grains, snow, jelly, cloth, laser beams, gadgets, planets, rope reeling, weather, night light, Sonic's running, jumping, spin dash, underwater speed and loops, Tails' flight, Knuckles' glide and climb, Amy's hammer, Sonic.exe's teleport and his hunt, finding sprites on a sheet, the regions edited on it, pictures held and animations played once, the poses a sheet draws, badniks, monitors, rings, lives and the bosses, air and bubbles, Super Sonic, the special stages, the acts, the music, sprite sheets, the endless run's zones, the 3D mode (running round loops and up slopes, the spin dash, each character's move, the generated road and zone, MD3 models and their colours), controllers, the profiler, fracture, particles, sound synthesis, camera, scenes, challenge files, the built-in library, undo, GIF encoding, settings, playlist parsing, scraping…).
+`cargo test` runs the unit tests (decoding, shapes, drawings, links, glue, motors, conveyors, magnets, zones, water, grains, snow, jelly, cloth, laser beams, gadgets, planets, rope reeling, weather, night light, Sonic's running, jumping, spin dash, underwater speed and loops, Tails' flight, Knuckles' glide and climb, Amy's hammer, Sonic.exe's teleport and his hunt, finding sprites on a sheet, the regions edited on it, pictures held and animations played once, the poses a sheet draws, badniks, monitors, rings, lives and the bosses, air and bubbles, Super Sonic, the special stages, the acts, the music, sprite sheets, the endless run's zones, the 3D mode (running round loops and up slopes, the spin dash, each character's move, the generated road and zone, MD3 models and their colours), controllers, the profiler, fracture, particles, sound synthesis, sound files (WAVs, zips, found by name or Sonic 1 number), camera, scenes, challenge files, the built-in library, undo, GIF encoding, settings, playlist parsing, scraping…).
 
 `gravity_engine --verify-challenges` (needs a display) checks that every built-in challenge can be solved.
 

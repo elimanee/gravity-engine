@@ -3,6 +3,7 @@
 //! each hit sounds a little different.
 
 use super::out::Output;
+use super::pack::{Clip, Cue};
 
 const RATE: u32 = 44_100;
 /// Sounds started in the last `WINDOW` seconds are counted against `MAX_VOICES`.
@@ -77,9 +78,50 @@ pub struct Sfx {
     seed: u32,
 }
 
+/// The player's sounds are recorded loud: they play a little softer than
+/// the game's own at the same volume.
+const PACK_GAIN: f32 = 0.7;
+
 impl Sfx {
     pub fn new() -> Option<Self> {
         Some(Sfx { out: Output::new()?, started: vec![], seed: 0x9e37_79b9 })
+    }
+
+    /// One of the Sonic game's sounds: the player's file for it (`clip`),
+    /// else the game's own (some have none: silent).
+    pub fn play_cue(&mut self, now: f64, cue: Cue, clip: Option<&Clip>, volume: f32, pan: f32, pitch: f32) {
+        match clip {
+            Some(clip) => {
+                self.started.retain(|t| now - *t < WINDOW);
+                if volume < 0.01 || self.started.len() >= MAX_VOICES {
+                    return;
+                }
+                self.started.push(now);
+                self.play_clip(clip, volume * PACK_GAIN, pan, pitch);
+            }
+            None => {
+                if let Some(sound) = cue.fallback() {
+                    self.play(now, sound, volume, pan, pitch);
+                }
+            }
+        }
+    }
+
+    /// A recorded sound at `volume`, panned by `pan`, its pitch (and pace)
+    /// scaled by `pitch`.
+    pub fn play_clip(&mut self, clip: &Clip, volume: f32, pan: f32, pitch: f32) {
+        let a = (pan.clamp(-1.0, 1.0) + 1.0) * std::f32::consts::FRAC_PI_4;
+        // Centred, both sides at the volume (equal power, scaled back up).
+        let (l, r) = (a.cos() * volume * std::f32::consts::SQRT_2, a.sin() * volume * std::f32::consts::SQRT_2);
+        let samples: Vec<f32> = clip
+            .samples
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .flat_map(|&[a, b]| [(a * l).clamp(-1.0, 1.0), (b * r).clamp(-1.0, 1.0)])
+            .collect();
+        let rate = (clip.rate as f32 * pitch.clamp(0.25, 4.0)) as u32;
+        self.out.play(samples, 2, rate.max(1000));
     }
 
     /// Play `sound` at `volume` (0‥1), panned by `pan` (-1 left ‥ 1 right),
