@@ -1292,7 +1292,7 @@ impl World3 {
     }
 
     fn hud(&self) {
-        use crate::ui::theme::{text_bold, text_bold_centered};
+        use crate::ui::theme::{measure_bold, text_bold, text_bold_centered};
         let shadowed = |s: &str, x: f32, y: f32, size: f32, c: Color| {
             text_bold(s, x + 2.0, y + 2.0, size, Color::new(0.0, 0.0, 0.0, 0.55));
             text_bold(s, x, y, size, c);
@@ -1354,8 +1354,11 @@ impl World3 {
             if !self.maker.endless() {
                 hint.push_str("  ·  N: drop a thing  ·  B: blast");
             }
-            text_bold_centered(&hint, w / 2.0 + 1.0, h - 23.0, 15.0, Color::new(0.0, 0.0, 0.0, 0.5 * a));
-            text_bold_centered(&hint, w / 2.0, h - 24.0, 15.0, Color::new(1.0, 1.0, 1.0, 0.9 * a));
+            // Above the speed when there is no room beside it.
+            let size = fitting(&hint, 15.0, w);
+            let y = if measure_bold(&hint, size) / 2.0 > w / 2.0 - 130.0 { h - 56.0 } else { h - 24.0 };
+            text_bold_centered(&hint, w / 2.0 + 1.0, y + 1.0, size, Color::new(0.0, 0.0, 0.0, 0.5 * a));
+            text_bold_centered(&hint, w / 2.0, y, size, Color::new(1.0, 1.0, 1.0, 0.9 * a));
         }
         if self.paused {
             draw_rectangle(0.0, 0.0, w, h, Color::new(0.0, 0.0, 0.0, 0.45));
@@ -1368,7 +1371,7 @@ impl World3 {
             ];
             for (k, line) in lines.iter().enumerate() {
                 let c = if k == 3 { yellow } else { Color::new(1.0, 1.0, 1.0, 0.9) };
-                text_bold_centered(line, w / 2.0, h / 2.0 - 16.0 + k as f32 * 26.0, 15.0, c);
+                text_bold_centered(line, w / 2.0, h / 2.0 - 16.0 + k as f32 * 26.0, fitting(line, 15.0, w), c);
             }
         }
         // The end of the run, once the splash has been seen.
@@ -1460,6 +1463,11 @@ fn anim_for(r: &Runner) -> (&'static str, f32) {
     } else {
         ("DASH", 0.4)
     }
+}
+
+/// `size`, or the one that lets `line` fit a window `width` wide.
+fn fitting(line: &str, size: f32, width: f32) -> f32 {
+    (size * (width - 32.0) / crate::ui::theme::measure_bold(line, size).max(1.0)).floor().clamp(9.0, size)
 }
 
 #[cfg(test)]

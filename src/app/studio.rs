@@ -10,8 +10,10 @@
 //! editors stay in the game.
 
 use super::*;
+use crate::audio::pack;
 use crate::sonic::sheet::Owner;
 use crate::sonic::{art, custom, maker, Character, SCALE};
+use crate::ui::scale;
 use crate::ui::theme::*;
 use crate::ui::widgets::{button, draw_button};
 
@@ -25,6 +27,8 @@ enum Open {
 
 /// Where things are on the studio's page.
 struct Home {
+    /// The top of the title.
+    top: f32,
     characters: Rect,
     regions: Rect,
     sounds: Rect,
@@ -33,13 +37,16 @@ struct Home {
 }
 
 fn home_layout() -> Home {
-    let (sw, sh) = (screen_width(), screen_height());
+    let (sw, sh) = (scale::width(), scale::height());
     let gap = 24.0;
     let w = ((sw - 4.0 * gap) / 3.0).clamp(220.0, 380.0);
-    let h = (sh - 370.0).clamp(220.0, 320.0);
+    let h = (sh - 370.0).clamp(220.0, 330.0);
     let x0 = (sw - 3.0 * w - 2.0 * gap) / 2.0;
-    let y = 150.0;
-    let card = |k: f32| Rect::new(x0 + k * (w + gap), y, w, h);
+    // The title, the cards and the sheets' buttons, in the middle of the
+    // room there is above the last line.
+    let tall = 150.0 + h + 12.0 + 66.0;
+    let top = ((sh - 60.0 - tall) / 2.0).max(0.0);
+    let card = |k: f32| Rect::new(x0 + k * (w + gap), top + 150.0, w, h);
     let (characters, regions, sounds) = (card(0.0), card(1.0), card(2.0));
     // The sheets to open straight away: two rows of three.
     let bw = (w - 2.0 * 6.0) / 3.0;
@@ -52,7 +59,16 @@ fn home_layout() -> Home {
         })
         .collect();
     let quit = Rect::new(sw - 96.0, 18.0, 80.0, 32.0);
-    Home { characters, regions, sounds, owners, quit }
+    Home { top, characters, regions, sounds, owners, quit }
+}
+
+/// The lines at the bottom of a card.
+fn about(r: Rect, s: &str) {
+    let lines = crate::ui::library::wrap(s, r.w - 48.0, 13.0);
+    let y = r.bottom() - 26.0 - 18.0 * lines.len().saturating_sub(1) as f32;
+    for (i, line) in lines.iter().enumerate() {
+        text(line, r.x + 24.0, y + i as f32 * 18.0, 13.0, TEXT_DIM);
+    }
 }
 
 impl App {
@@ -66,7 +82,7 @@ impl App {
 
     /// The studio's page, when no editor is open.
     pub(super) fn studio_frame(&mut self, dt: f32) {
-        set_default_camera();
+        let _page = scale::Page::new(1000.0, 680.0, 1.6);
         self.sonic_sheets_once();
         let mut input = Input::gather();
         let l = home_layout();
@@ -98,8 +114,15 @@ impl App {
             self.quit = true;
         }
         self.draw_home(&l, input.mouse);
-        self.toasts.update(dt);
-        self.toasts.draw(56.0, &self.jobs, dt);
+        self.page_toasts(dt);
+        // Sounds dropped on the page go in, and its Sounds page shows them.
+        let sounds: Vec<_> =
+            get_dropped_files().into_iter().filter_map(|f| f.path).filter(|p| pack::is_sound(p)).collect();
+        if !sounds.is_empty() {
+            self.open_sounds();
+            self.install_sounds(&sounds);
+            return;
+        }
         match open {
             Some(Open::Characters) => self.open_chars(None),
             Some(Open::Regions(o)) => self.open_regions(o),
@@ -108,14 +131,21 @@ impl App {
         }
     }
 
+    /// Messages at the bottom of a page (nothing to read is under them).
+    pub(super) fn page_toasts(&mut self, dt: f32) {
+        self.toasts.update(dt);
+        let top = scale::height() - 56.0 - 38.0 * (self.toasts.count() + self.jobs.len()) as f32;
+        self.toasts.draw(top, &self.jobs, dt);
+    }
+
     fn draw_home(&self, l: &Home, m: Vec2) {
-        let (sw, sh) = (screen_width(), screen_height());
+        let (sw, sh) = (scale::width(), scale::height());
         clear_background(Color::new(0.05, 0.05, 0.09, 1.0));
         gradient_v(0.0, 0.0, sw, sh * 0.5, Color::new(0.11, 0.1, 0.2, 1.0), Color::new(0.05, 0.05, 0.09, 1.0));
         let t = get_time() as f32;
-        text_bold_centered(&format!("{} Studio", crate::config::APP_NAME), sw / 2.0, 62.0, 30.0, TEXT);
+        text_bold_centered(&format!("{} Studio", crate::config::APP_NAME), sw / 2.0, l.top + 62.0, 30.0, TEXT);
         let line = "Characters of your own, the sprite sheets and the sounds: made here, played in the game";
-        text_centered(line, sw / 2.0, 98.0, 14.0, TEXT_DIM);
+        text_centered(line, sw / 2.0, l.top + 98.0, 14.0, TEXT_DIM);
         draw_button(l.quit, "Quit", l.quit.contains(m), false, 1.0);
 
         // Characters: theirs (or the built-in ones), running.
@@ -130,18 +160,13 @@ impl App {
             self.home_figure(c, pose, vec2(r.x + step * (k as f32 + 1.0), ground), 1.4, t + k as f32 * 0.3);
         }
         draw_line(r.x + 24.0, ground, r.right() - 24.0, ground, 2.0, Color::new(0.5, 0.8, 0.4, 0.6));
-        let about = match yours.len() {
-            0 => {
-                "Their looks and colours, how they run and jump, and up to eight moves. None of yours yet.".to_string()
+        let line = match yours.len() {
+            0 => "What they look like, how they run and jump, and up to eight moves  ·  none of yours yet".to_string(),
+            _ => {
+                format!("What they look like, how they run and jump, and their moves  ·  {} of yours", custom::count())
             }
-            _ => format!(
-                "Their looks and colours, how they run and jump, and their moves  ·  {} of yours",
-                custom::count()
-            ),
         };
-        for (i, s) in crate::ui::library::wrap(&about, r.w - 48.0, 13.0).iter().take(2).enumerate() {
-            text(s, r.x + 24.0, r.bottom() - 46.0 + i as f32 * 18.0, 13.0, TEXT_DIM);
-        }
+        about(r, &line);
 
         // Sprite regions: a sheet of pictures, one of them being laid out.
         let r = l.regions;
@@ -154,7 +179,7 @@ impl App {
             let (cx, cy) = ((k % 4) as f32, (k / 4) as f32);
             let c = Rect::new(grid.x + cx * cell, grid.y + cy * cell, cell, cell);
             draw_rectangle_lines(c.x, c.y, c.w, c.h, 1.0, Color::new(0.3, 0.32, 0.45, 0.8));
-            let zoom = cell / 60.0;
+            let zoom = cell / 78.0;
             self.home_figure(Character::Sonic, pose, vec2(c.x + c.w / 2.0, c.bottom() - 6.0), zoom, t);
             if k == 2 {
                 // The one being laid out: its box and its centre.
@@ -164,10 +189,7 @@ impl App {
                 draw_line(px, py - 6.0, px, py + 6.0, 1.5, WARNING);
             }
         }
-        let about = "Each character's sheet and the zone's tiles: boxes, centres, animations, colours, terrain";
-        for (i, s) in crate::ui::library::wrap(about, r.w - 48.0, 13.0).iter().take(2).enumerate() {
-            text(s, r.x + 24.0, r.bottom() - 46.0 + i as f32 * 18.0, 13.0, TEXT_DIM);
-        }
+        about(r, "Each character's sheet and the zone's tiles: boxes, centres, animations, colours, terrain");
         for &(b, o) in &l.owners {
             draw_button(b, o.short(), b.contains(m), false, 1.0);
         }
@@ -176,25 +198,23 @@ impl App {
         // play from files lit.
         let r = l.sounds;
         self.home_card(r, "Sounds", "S", m);
-        let pack = self.audio.pack();
-        let from_files = pack.clips.len();
-        let n = crate::audio::pack::Cue::ALL.len();
+        let clips = &self.audio.pack().clips;
+        let from_files = clips.len();
+        let n = pack::Cue::ALL.len();
         let band = Rect::new(r.x + 24.0, r.y + 70.0, r.w - 48.0, r.h * 0.42);
         let bar = band.w / n as f32;
-        for (k, cue) in crate::audio::pack::Cue::ALL.into_iter().enumerate() {
-            let lit = pack.clips.contains_key(&cue);
+        for (k, cue) in pack::Cue::ALL.into_iter().enumerate() {
+            let lit = clips.contains_key(&cue);
             let wave = ((k as f32 * 1.7 + t * 3.0).sin() * 0.35 + 0.55) * band.h;
             let x = band.x + k as f32 * bar;
             let c = if lit { ACCENT_HI } else { Color::new(0.35, 0.37, 0.5, 1.0) };
             draw_rectangle(x + 1.0, band.y + (band.h - wave) / 2.0, (bar - 2.0).max(1.0), wave, c);
         }
-        let about = match from_files {
-            0 => format!("The game's {n} Sonic sounds: its own, or your sound files (a Sonic 1 rip, WAVs…)"),
+        let line = match from_files {
+            0 => format!("The game's {n} Sonic sounds: its own, or yours (WAVs, or a zip of them: drop it here)"),
             k => format!("The game's {n} Sonic sounds  ·  {k} play from your files"),
         };
-        for (i, s) in crate::ui::library::wrap(&about, r.w - 48.0, 13.0).iter().take(2).enumerate() {
-            text(s, r.x + 24.0, r.bottom() - 46.0 + i as f32 * 18.0, 13.0, TEXT_DIM);
-        }
+        about(r, &line);
 
         let folder = crate::config::config_dir().map(|d| d.display().to_string()).unwrap_or_default();
         // The home folder as ~.
@@ -226,7 +246,7 @@ impl App {
         let (mut s, _) = maker::posed(c, pose, (t * 10.0) as usize % pics, pics, Vec2::ZERO);
         s.facing = 1.0;
         let feet = s.radii().1 * SCALE;
-        let (sw, sh) = (screen_width(), screen_height());
+        let (sw, sh) = (scale::width(), scale::height());
         let screen = at - vec2(0.0, feet * zoom);
         // Zoomed in on the screen (as the character editor's preview).
         let r = Rect::new(-screen.x / zoom, -screen.y / zoom, sw / zoom, sh / zoom);
@@ -235,7 +255,7 @@ impl App {
         if !drawn {
             art::draw_at(&s, t);
         }
-        set_default_camera();
+        scale::camera();
     }
 
     /// Where the studio is: beside the game, as `gravity_studio` (or named
@@ -293,6 +313,13 @@ impl App {
     pub(super) fn edit_characters_or_studio(&mut self) {
         if !self.launch_studio(&["--characters".to_string()]) {
             self.open_chars(None);
+        }
+    }
+
+    /// The *Sounds* page: in the studio when there is one.
+    pub(super) fn edit_sounds_or_studio(&mut self) {
+        if !self.launch_studio(&["--sounds".to_string()]) {
+            self.open_sounds();
         }
     }
 

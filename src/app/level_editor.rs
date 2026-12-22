@@ -43,6 +43,18 @@ pub(super) struct LevelEditor {
     saved: bool,
 }
 
+impl LevelEditor {
+    /// Moved by `-d` px (the world's origin moved by `d`).
+    pub fn shift(&mut self, d: Vec2) {
+        for at in [&mut self.drag, &mut self.last_ring, &mut self.start].into_iter().flatten() {
+            *at -= d;
+        }
+        if let Some(g) = &mut self.preview {
+            g.shift(d);
+        }
+    }
+}
+
 impl App {
     /// Open the editor on a new level, or on "My levels" entry `i`.
     pub(super) fn open_level_editor(&mut self, existing: Option<usize>) {

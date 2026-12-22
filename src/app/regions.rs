@@ -12,6 +12,7 @@ use crate::library::acts;
 use crate::sonic::sheet::{self, detect_sprites, find_sprite, Anim, Editable, Owner, Pic, Repeat, Turn, FRONT_FPS};
 use crate::sonic::{body_radii, Character};
 use crate::sonic::{maker, regions, zone};
+use crate::ui::scale;
 use crate::ui::theme::*;
 use crate::ui::widgets::clip;
 
@@ -1421,7 +1422,7 @@ impl RegionEditor {
 
     fn layout(&self) -> Layout {
         let (top, view) = layout_parts();
-        let sw = screen_width();
+        let sw = scale::width();
         let left = Rect::new(12.0, view.y, 180.0, view.h);
         let list = Rect::new(left.x, left.y, left.w, left.h - SHEET_BOX - 8.0);
         let sheet_box = Rect::new(left.x, left.bottom() - SHEET_BOX, left.w, SHEET_BOX);
@@ -1712,7 +1713,7 @@ impl RegionEditor {
 
     /// The window and its buttons.
     fn maker_layout(&self) -> (Rect, Vec<MakerButton>) {
-        let (sw, sh) = (screen_width(), screen_height());
+        let (sw, sh) = (scale::width(), scale::height());
         let w = 480.0;
         let mut items: Vec<(String, String, MakerCmd, bool)> = vec![];
         match &self.maker {
@@ -1802,7 +1803,7 @@ impl RegionEditor {
 
     fn draw_maker(&self, m: Vec2) {
         let (panel, buttons) = self.maker_layout();
-        draw_rectangle(0.0, 0.0, screen_width(), screen_height(), Color::new(0.0, 0.0, 0.0, 0.55));
+        draw_rectangle(0.0, 0.0, scale::width(), scale::height(), Color::new(0.0, 0.0, 0.0, 0.55));
         theme::panel(panel, 1.0);
         let (title, about) = match &self.maker {
             Some(Maker::Choose(c)) => (
@@ -2473,9 +2474,10 @@ impl RegionEditor {
     fn draw_top(&self) {
         text_bold("Sprite regions", 16.0, baseline(22.0, 18.0), 18.0, TEXT);
         let (w, h) = self.sheet.image.dimensions();
-        let mark = if self.dirty() { "  ·  unsaved" } else { "" };
-        let new = if self.sheet.known { "" } else { "  ·  new to the game" };
-        let line = format!("{}  ·  {w} × {h}{new}{mark}", self.sheet.name);
+        let mark = if self.dirty() { "unsaved  ·  " } else { "" };
+        let line = format!("{mark}{}  ·  {w} × {h}", self.sheet.name);
+        let room = measure_bold("Sprite regions", 18.0) + 18.0;
+        let line = crate::ui::widgets::cut(&line, room, 11.0);
         text(&line, 16.0, baseline(41.0, 11.0), 11.0, TEXT_MUTED);
     }
 
@@ -2491,7 +2493,7 @@ impl RegionEditor {
             "Right-drag pan",
             "T: try it",
         ];
-        let room = screen_width() - 32.0;
+        let room = scale::width() - 32.0;
         let mut line = String::new();
         for p in parts {
             let next = if line.is_empty() { p.to_string() } else { format!("{line}  ·  {p}") };
@@ -2500,7 +2502,7 @@ impl RegionEditor {
             }
             line = next;
         }
-        text(&line, 16.0, baseline(screen_height() - 17.0, 11.0), 11.0, TEXT_MUTED);
+        text(&line, 16.0, baseline(scale::height() - 17.0, 11.0), 11.0, TEXT_MUTED);
     }
 
     fn draw_list(&self, list: Rect, m: Vec2) {
@@ -3008,7 +3010,7 @@ fn draw_stepper(s: &Stepper, m: Vec2) {
 
 /// The top bar and the sheet view (the rest is laid out around them).
 fn layout_parts() -> (Rect, Rect) {
-    let (sw, sh) = (screen_width(), screen_height());
+    let (sw, sh) = (scale::width(), scale::height());
     let (y, bottom) = (60.0, sh - 34.0);
     let top = Rect::new(0.0, 0.0, sw, 52.0);
     let view = Rect::new(204.0, y, (sw - 284.0 - 12.0 - 204.0).max(100.0), bottom - y);
@@ -3057,9 +3059,9 @@ impl App {
         use crate::ui::library::wrap;
         use crate::ui::widgets::draw_button;
         let Some(who) = self.sheet_prompt else { return };
-        set_default_camera();
+        let _page = scale::Page::new(700.0, 480.0, 1.5);
         clear_background(Color::new(0.05, 0.05, 0.09, 1.0));
-        let (w, h) = (screen_width(), screen_height());
+        let (w, h) = (scale::width(), scale::height());
         let p = Rect::new((w - 560.0) / 2.0, (h - 230.0) / 2.0, 560.0, 230.0);
         panel(p, 1.0);
         text_bold(&format!("{} has no sprite sheet yet", who.label()), p.x + 24.0, p.y + 42.0, 20.0, TEXT);
@@ -3071,7 +3073,7 @@ impl App {
         for (k, line) in wrap(&about, p.w - 48.0, 14.0).iter().enumerate() {
             text(line, p.x + 24.0, p.y + 76.0 + k as f32 * 20.0, 14.0, TEXT_DIM);
         }
-        let mouse = vec2(mouse_position().0, mouse_position().1);
+        let mouse = Input::gather().mouse;
         let y = p.y + p.h - 58.0;
         let buttons = [
             (Rect::new(p.x + 24.0, y, 150.0, 34.0), "Make one"),
@@ -3195,7 +3197,7 @@ impl App {
 
     /// A frame of the editor, over the whole screen.
     pub(super) fn regions_frame(&mut self, dt: f32) {
-        set_default_camera();
+        let _page = scale::Page::new(1100.0, 690.0, 1.3);
         let mut input = Input::gather();
         let Some(ed) = self.regions.as_mut() else { return };
         let ask = ed.frame(dt, &mut input);
@@ -3391,7 +3393,7 @@ impl App {
             c => format!("Trying {} sprites as edited  ·  Esc: back to the editor", whose(c)),
         };
         let w = measure(&s, 13.0) + 28.0;
-        let r = Rect::new((screen_width() - w) / 2.0, screen_height() - 52.0, w, 32.0);
+        let r = Rect::new((scale::width() - w) / 2.0, scale::height() - 52.0, w, 32.0);
         rrect(r, 10.0, alpha(SURFACE, 0.92));
         rrect_lines(r, 10.0, 1.0, BORDER_HI);
         text_centered(&s, r.x + r.w / 2.0, r.y + r.h / 2.0, 13.0, TEXT);

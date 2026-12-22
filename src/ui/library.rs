@@ -3,7 +3,7 @@
 
 use super::theme::*;
 use super::widgets::*;
-use super::{icons, Action, Fader, Input};
+use super::{icons, scale, Action, Fader, Input};
 use crate::library::{acts, challenges, examples};
 use crate::physics::zones::ZoneKind;
 use crate::sonic::Character;
@@ -86,23 +86,29 @@ impl Library {
         let rows = ROWS;
         let w = COLS as f32 * CELL_W + (COLS - 1) as f32 * GAP + PAD * 2.0;
         let h = rows as f32 * CELL_H + (rows - 1) as f32 * GAP + PAD * 2.0 + HEAD;
-        Rect::new((screen_width() - w) / 2.0, (screen_height() - h) / 2.0, w, h)
+        Rect::new((scale::width() - w) / 2.0, (scale::height() - h) / 2.0, w, h)
+    }
+
+    /// The scale the panel shows at: whole in a small window, bigger in a
+    /// large one.
+    fn scale() -> f32 {
+        scale::to_fit(900.0, 560.0, 1.4)
     }
 
     fn tabs(p: Rect) -> [Rect; 4] {
         let y = p.y + 44.0;
-        [0.0, 1.0, 2.0, 3.0].map(|k| Rect::new(p.x + PAD + k * 104.0, y, 100.0, 26.0))
+        [0.0, 1.0, 2.0, 3.0].map(|k| Rect::new(p.x + PAD + k * 100.0, y, 96.0, 26.0))
     }
 
     /// The character buttons (Sonic tab), right of the tabs: the built-in
     /// ones, then "Yours" (the player's own, in turn).
     fn characters(p: Rect) -> [Rect; Character::ALL.len() + 1] {
-        let (w, own) = (58.0, 50.0);
+        let (w, own) = (61.0, 50.0);
         let n = Character::ALL.len() as f32;
         let x0 = p.x + p.w - PAD - n * (w + 4.0) - own;
         std::array::from_fn(|k| {
             let w = if k < Character::ALL.len() { w } else { own };
-            Rect::new(x0 + k as f32 * (58.0 + 4.0), p.y + 44.0, w, 26.0)
+            Rect::new(x0 + k as f32 * (61.0 + 4.0), p.y + 44.0, w, 26.0)
         })
     }
 
@@ -147,6 +153,13 @@ impl Library {
         if !self.fader.open {
             return;
         }
+        let k = Self::scale();
+        let _page = scale::Page::at(k);
+        input.at_scale(k, |input| self.pointed(mine, played, input, actions));
+    }
+
+    /// The pointer over the open panel (in its units).
+    fn pointed(&mut self, mine: (usize, usize), played: Character, input: &mut Input, actions: &mut Vec<Action>) {
         let p = self.panel();
         if input.wheel != 0.0 {
             let up = input.wheel > 0.0;
@@ -216,8 +229,11 @@ impl Library {
         if !self.fader.visible() {
             return;
         }
+        let k = Self::scale();
+        let _page = scale::Page::at(k);
+        let mouse = mouse / k;
         let f = self.fader.value();
-        draw_rectangle(0.0, 0.0, screen_width(), screen_height(), Color::new(0.0, 0.0, 0.02, 0.5 * f));
+        draw_rectangle(0.0, 0.0, scale::width(), scale::height(), Color::new(0.0, 0.0, 0.02, 0.5 * f));
         let lift = (1.0 - f) * 16.0;
         let base = self.panel();
         let p = Rect::new(base.x, base.y + lift, base.w, base.h);
@@ -287,8 +303,8 @@ impl Library {
                 Tab::Challenges => {
                     let c = &challenges::ALL[i];
                     let solved = done.iter().any(|d| d == c.id);
-                    keycap(r.x + 12.0, r.y + 18.0, &(i + 1).to_string(), 10.0, f);
-                    text_bold(&fit(c.name, r.w - 36.0 - 58.0, 14.0), r.x + 36.0, r.y + 23.0, 14.0, fade(TEXT, f));
+                    keycap(r.x + 12.0, r.y + 21.0, &(i + 1).to_string(), 10.0, f);
+                    text_bold(&fit(c.name, r.w - 36.0 - 58.0, 14.0), r.x + 36.0, r.y + 26.0, 14.0, fade(TEXT, f));
                     for (k, line) in wrap(c.goal, r.w - 24.0, 11.0).iter().take(2).enumerate() {
                         text(line, r.x + 12.0, r.y + 46.0 + k as f32 * 14.0, 11.0, fade(TEXT_MUTED, f));
                     }
@@ -299,23 +315,23 @@ impl Library {
                 }
                 Tab::Mine if i == 0 => {
                     icons::zone_kind(ZoneKind::Goal, vec2(r.x + 22.0, r.y + 22.0), 18.0, fade(ACCENT_HI, f), t);
-                    text_bold("New challenge", r.x + 38.0, r.y + 27.0, 14.0, fade(TEXT, f));
+                    text_bold("New challenge", r.x + 38.0, r.y + 26.0, 14.0, fade(TEXT, f));
                     let about = "Turn the current scene into a level: ball, goal, ink, test, save";
-                    for (k, line) in wrap(about, r.w - 24.0, 11.0).iter().take(2).enumerate() {
+                    for (k, line) in wrap(about, r.w - 24.0, 11.0).iter().take(3).enumerate() {
                         text(line, r.x + 12.0, r.y + 46.0 + k as f32 * 14.0, 11.0, fade(TEXT_MUTED, f));
                     }
                 }
                 Tab::Sonic if i == 0 => {
                     icons::zone_kind(ZoneKind::Goal, vec2(r.x + 22.0, r.y + 22.0), 18.0, fade(ACCENT_HI, f), t);
-                    text_bold("New level", r.x + 38.0, r.y + 27.0, 14.0, fade(TEXT, f));
+                    text_bold("New level", r.x + 38.0, r.y + 26.0, 14.0, fade(TEXT, f));
                     let about = "Build a Sonic level: ground, loops, badniks, monitors, a goal or a boss";
-                    for (k, line) in wrap(about, r.w - 24.0, 11.0).iter().take(2).enumerate() {
+                    for (k, line) in wrap(about, r.w - 24.0, 11.0).iter().take(3).enumerate() {
                         text(line, r.x + 12.0, r.y + 46.0 + k as f32 * 14.0, 11.0, fade(TEXT_MUTED, f));
                     }
                 }
                 Tab::Sonic if i == 1 => {
                     icons::zone_kind(ZoneKind::Goal, vec2(r.x + 22.0, r.y + 22.0), 18.0, fade(ACCENT_HI, f), t);
-                    text_bold("Random act", r.x + 38.0, r.y + 27.0, 14.0, fade(TEXT, f));
+                    text_bold("Random act", r.x + 38.0, r.y + 26.0, 14.0, fade(TEXT, f));
                     let about = match data.random {
                         Some(seed) => format!("A new one each time · Edit keeps #{} in My levels", seed % 100_000),
                         None => "A new act each time: hills, pits, two paths, zone gimmicks".to_string(),
@@ -339,7 +355,7 @@ impl Library {
                     } else {
                         ("3D zone", "Hills to roam freely · N drops things, B blows them up".to_string())
                     };
-                    text_bold(title, r.x + 38.0, r.y + 27.0, 14.0, fade(TEXT, f));
+                    text_bold(title, r.x + 38.0, r.y + 26.0, 14.0, fade(TEXT, f));
                     for (k, line) in wrap(&about, r.w - 24.0, 11.0).iter().take(2).enumerate() {
                         text(line, r.x + 12.0, r.y + 46.0 + k as f32 * 14.0, 11.0, fade(TEXT_MUTED, f));
                     }
@@ -347,7 +363,7 @@ impl Library {
                 }
                 Tab::Sonic if i == 4 => {
                     icons::zone_kind(ZoneKind::Goal, vec2(r.x + 22.0, r.y + 22.0), 18.0, fade(ACCENT_HI, f), t);
-                    text_bold("Characters", r.x + 38.0, r.y + 27.0, 14.0, fade(TEXT, f));
+                    text_bold("Characters", r.x + 38.0, r.y + 26.0, 14.0, fade(TEXT, f));
                     let n = crate::sonic::custom::count();
                     let about = match (n, data.character.is_custom()) {
                         (0, _) => "Make your own: looks, physics, moves to mix (homing, throw…)".to_string(),
@@ -374,8 +390,8 @@ impl Library {
                 Tab::Sonic => {
                     let i = i - EXTRA;
                     let a = &acts::ALL[i];
-                    keycap(r.x + 12.0, r.y + 18.0, &(i + 1).to_string(), 10.0, f);
-                    text_bold(&fit(a.name, r.w - 36.0 - 58.0, 14.0), r.x + 36.0, r.y + 23.0, 14.0, fade(TEXT, f));
+                    keycap(r.x + 12.0, r.y + 21.0, &(i + 1).to_string(), 10.0, f);
+                    text_bold(&fit(a.name, r.w - 36.0 - 58.0, 14.0), r.x + 36.0, r.y + 26.0, 14.0, fade(TEXT, f));
                     for (k, line) in wrap(a.about, r.w - 24.0, 11.0).iter().take(2).enumerate() {
                         text(line, r.x + 12.0, r.y + 46.0 + k as f32 * 14.0, 11.0, fade(TEXT_MUTED, f));
                     }

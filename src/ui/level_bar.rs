@@ -5,7 +5,7 @@
 
 use super::theme::*;
 use super::widgets::*;
-use super::{Action, Input, LevelCmd};
+use super::{scale, Action, Input, LevelCmd};
 use crate::game::things::Gimmick;
 use crate::game::{BossKind, EnemyKind, MonitorKind};
 use macroquad::prelude::*;
@@ -15,8 +15,15 @@ const H: f32 = 104.0;
 
 /// Where the bar ends (the bottom of its panel) when it hangs below `top`.
 pub fn bottom(top: f32) -> f32 {
-    top.max(10.0) + 6.0 + H
+    let k = shown_at();
+    ((top / k).max(10.0) + 6.0 + H) * k
 }
+
+/// The scale the bar shows at: whole in a narrow window.
+fn shown_at() -> f32 {
+    scale::to_fit(W + 16.0, H, 1.0)
+}
+
 const MAX_NAME: usize = 40;
 
 /// What can be placed (or erased) by clicking in the world.
@@ -142,8 +149,10 @@ struct Layout {
     items: [Rect; Item::ALL.len()],
 }
 
+/// `top`: in screen pixels; the rest is in the bar's units.
 fn layout(top: f32) -> Layout {
-    let panel = Rect::new((screen_width() - W) / 2.0, top.max(10.0) + 6.0, W, H);
+    let top = top / scale::current();
+    let panel = Rect::new((scale::width() - W) / 2.0, top.max(10.0) + 6.0, W, H);
     let (x, y) = (panel.x + 14.0, panel.y + 10.0);
     let exit = Rect::new(panel.x + panel.w - 44.0, y, 32.0, 26.0);
     let save = Rect::new(exit.x - 78.0, y, 70.0, 26.0);
@@ -162,6 +171,13 @@ impl LevelBar {
     }
 
     pub fn update(&mut self, v: &LevelView, name: &mut String, top: f32, input: &mut Input, actions: &mut Vec<Action>) {
+        let k = shown_at();
+        let _page = scale::Page::at(k);
+        input.at_scale(k, |input| self.pointed(v, name, top, input, actions));
+    }
+
+    /// The pointer and the keys on the bar (in its units).
+    fn pointed(&mut self, v: &LevelView, name: &mut String, top: f32, input: &mut Input, actions: &mut Vec<Action>) {
         let l = layout(top);
         if input.left_pressed && !v.testing {
             let was = self.focus;
@@ -203,6 +219,9 @@ impl LevelBar {
     }
 
     pub fn draw(&self, v: &LevelView, name: &str, top: f32, mouse: Vec2) {
+        let k = shown_at();
+        let _page = scale::Page::at(k);
+        let mouse = mouse / k;
         let l = layout(top);
         if v.testing {
             // Only Stop while playing it.

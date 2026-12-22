@@ -119,15 +119,15 @@ impl Tool {
 
     pub fn description(self) -> &'static str {
         match self {
-            Tool::Spring => "Grab, carry and throw (no spin)",
+            Tool::Spring => "Grab, carry, throw (no spin)",
             Tool::Slingshot => "Pull back, release to launch",
             Tool::Pull => "Attract everything nearby",
             Tool::Push => "Repel everything nearby",
-            Tool::Vortex => "Spin objects around the cursor",
+            Tool::Vortex => "Spin things around the cursor",
             Tool::Freeze => "Slow objects to a crawl",
-            Tool::Orbit => "Make objects circle the cursor",
+            Tool::Orbit => "Make things circle the cursor",
             Tool::Bomb => "Click to detonate",
-            Tool::Swing => "Hold by a point, throw it spinning",
+            Tool::Swing => "Hold by a point, spin, throw",
             Tool::Draw => "Draw shapes and planks",
             Tool::Link => "Ropes, springs, motors, glue",
             Tool::Zone => "Wind, float and portal areas",
@@ -135,7 +135,7 @@ impl Tool {
             Tool::Pour => "Pour sand, liquid and beads",
             Tool::Knife => "Cut ropes, joints and objects",
             Tool::Fire => "Set things on fire, melt ice",
-            Tool::Gadget => "Lasers, lamps, buttons, pistons…",
+            Tool::Gadget => "Lasers, lamps, buttons…",
         }
     }
 

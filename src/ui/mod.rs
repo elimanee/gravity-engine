@@ -15,6 +15,7 @@ pub mod inspector;
 pub mod level_bar;
 pub mod library;
 pub mod now_playing;
+pub mod scale;
 pub mod skin_player;
 pub mod spawner;
 pub mod theme;
@@ -53,6 +54,7 @@ pub struct Input {
 impl Input {
     pub fn gather() -> Self {
         let (mx, my) = mouse_position();
+        let (mx, my) = (mx / scale::current(), my / scale::current());
         let wheel = mouse_wheel().1;
         Input {
             mouse: vec2(mx, my),
@@ -69,6 +71,15 @@ impl Input {
             consumed: false,
             over_ui: false,
         }
+    }
+
+    /// `f` with the pointer in the units of a panel shown at `k`.
+    pub fn at_scale<R>(&mut self, k: f32, f: impl FnOnce(&mut Input) -> R) -> R {
+        let real = self.mouse;
+        self.mouse /= k;
+        let r = f(self);
+        self.mouse = real;
+        r
     }
 
     /// Mark the pointer as over `r`; returns whether it is.
@@ -183,6 +194,8 @@ pub enum Action {
     /// Pick a .wsz skin file.
     LoadSkin,
     OpenLibrary,
+    /// Esc while playing an act or a run: the library, over it.
+    LeaveAct,
     LoadExample(usize),
     StartChallenge(usize),
     ChallengeGo,

@@ -1,7 +1,8 @@
 //! F1 keybind reference.
 
 use super::theme::*;
-use super::{Fader, Input};
+use super::widgets::{cut, section};
+use super::{scale, Fader, Input};
 use macroquad::prelude::*;
 
 const COLUMNS: &[&[(&str, &str)]] = &[
@@ -15,9 +16,19 @@ const COLUMNS: &[&[(&str, &str)]] = &[
         ("Right-click", "Object menu"),
         ("Del", "Delete object under cursor"),
         ("R", "Clear all objects"),
-        ("O", "Drop a ragdoll (over an image: its head)"),
-        ("U", "Jelly (over an object: it turns to jelly)"),
+        ("O", "Ragdoll (over an image: its head)"),
+        ("U", "Jelly (over an object: turns it)"),
         ("Shift+U", "Cloth (over an image: a flag)"),
+        ("#", "EDIT"),
+        ("Ctrl+Z", "Undo"),
+        ("Ctrl+Y", "Redo"),
+        ("Ctrl+C  V", "Copy / paste selection"),
+        ("Ctrl+D", "Duplicate selection"),
+        ("Ctrl+A", "Select everything"),
+        ("Ctrl+G", "Glue selection together"),
+        ("I", "Object properties"),
+    ],
+    &[
         ("#", "TOOLS"),
         ("Left-drag", "Use the current tool"),
         ("Tab", "Tool picker"),
@@ -29,16 +40,21 @@ const COLUMNS: &[&[(&str, &str)]] = &[
         ("K", "Pour sand, liquid, beads"),
         ("C", "Knife: cut ropes and objects"),
         ("Y", "Fire: burn things, melt ice"),
-        ("L", "Gadgets: laser, lamp, button, piston…"),
+        ("L", "Gadgets: laser, lamp, button…"),
         ("← ↑ → ↓", "Drive motors, fire gadgets"),
         ("Wheel", "Tool radius / thickness"),
         ("Shift+Wheel", "Tool strength"),
+        ("#", "SCENE"),
+        ("Ctrl+S", "Save scene"),
+        ("Ctrl+O", "Open scene or challenge"),
+        ("F12", "Screenshot"),
+        ("F11", "Record a GIF"),
     ],
     &[
         ("#", "WORLD"),
         ("Space", "Pause · open settings"),
         (".", "Step one frame (paused)"),
-        ("← (hold)", "Rewind time (Shift+← when ← drives)"),
+        ("← (hold)", "Rewind (Shift+← if ← drives)"),
         ("[  ]", "Slower / faster time"),
         ("+  -  Home", "Zoom in / out / fit"),
         ("Ctrl+Wheel", "Zoom at the pointer"),
@@ -50,50 +66,37 @@ const COLUMNS: &[&[(&str, &str)]] = &[
         ("T", "Toggle trails"),
         ("H", "Toggle water"),
         ("Shift+H", "Weather: rain, snow, storm"),
-        ("Shift+T", "Night (lamps and fire light it)"),
+        ("Shift+T", "Night (lamps, fire light it)"),
         ("#", "AUDIO"),
         ("M", "Load music / playlist"),
         ("P", "Play / pause music"),
         ("X", "Classic player (Winamp skins)"),
-        ("Shift+X", "Physical player (throw it around)"),
+        ("Shift+X", "Player as an object"),
         ("V", "Visualizer behind objects"),
         ("Shift+V", "Spawn a visualizer screen"),
-        ("#", "SONIC"),
-        ("Shift+O", "Sonic joins: ← → run, ↓ roll"),
-        ("Space", "Jump · again in the air: fly, glide…"),
-        ("↓ + Space", "Spin dash"),
-        ("Shift+N", "Tails, Knuckles, Amy, Sonic.exe, yours"),
-        ("X", "Action (Amy's hammer, your moves)"),
-        ("E → Sonic", "Acts, 3D, your levels and characters"),
-        ("Settings", "Sprite regions: edit or make sheets"),
-        ("Pad", "Stick, A jump, X action, Select"),
     ],
     &[
-        ("#", "EDIT"),
-        ("Ctrl+Z", "Undo"),
-        ("Ctrl+Y", "Redo"),
-        ("Ctrl+C  V", "Copy / paste selection"),
-        ("Ctrl+D", "Duplicate selection"),
-        ("Ctrl+A", "Select everything"),
-        ("Ctrl+G", "Glue selection together"),
-        ("I", "Object properties"),
+        ("#", "SONIC"),
+        ("Shift+O", "Sonic joins: ← → run, ↓ roll"),
+        ("Space", "Jump, again in the air: fly…"),
+        ("↓ + Space", "Spin dash"),
+        ("Shift+N", "Next character (yours too)"),
+        ("X", "Action (hammer, your moves)"),
+        ("E → Sonic", "Acts, 3D, your characters"),
+        ("Settings", "Sprite regions, Sonic sounds"),
+        ("Pad", "Stick, A jump, X action, Select"),
         ("#", "PLAY"),
-        ("E", "Library: examples, challenges, Sonic"),
+        ("E", "Library: examples, acts, 3D…"),
         ("Shift+E", "Challenge editor"),
         ("Space", "Go! (in a challenge)"),
         ("R", "Retry (in a challenge)"),
         ("50 rings", "Giant ring at the goal"),
-        ("Special", "← → turn, Space jump, ↑ forward"),
+        ("Special", "← → turn, Space, ↑ forward"),
         ("7 emeralds", "50 rings, Space twice: Super"),
-        ("#", "SCENE"),
-        ("Ctrl+S", "Save scene"),
-        ("Ctrl+O", "Open scene or challenge"),
-        ("F12", "Screenshot"),
-        ("F11", "Record a GIF"),
         ("#", "OTHER"),
         ("D", "Debug overlay"),
         ("F1", "This help"),
-        ("Esc", "Close / quit"),
+        ("Esc", "Close / twice: quit"),
         ("Q", "Quit"),
     ],
 ];
@@ -121,39 +124,33 @@ impl Help {
             return;
         }
         let f = self.fader.value();
-        let (sw, sh) = (screen_width(), screen_height());
-        draw_rectangle(0.0, 0.0, sw, sh, Color::new(0.0, 0.0, 0.02, 0.6 * f));
-
-        let col_w = 262.0;
-        let gap = 20.0;
-        let pad = 26.0;
-        let row_h = 25.0;
+        let (col_w, gap, pad, row_h) = (264.0, 18.0, 26.0, 25.0);
         let rows = COLUMNS.iter().map(|c| c.len()).max().unwrap_or(0);
-        let w = COLUMNS.len() as f32 * col_w + (COLUMNS.len() - 1) as f32 * gap + pad * 2.0;
+        let w = COLUMNS.len() as f32 * (col_w + gap) - gap + pad * 2.0;
         let h = rows as f32 * row_h + pad * 2.0 + 44.0;
-        let scale = (sw / (w + 20.0)).min(sh / (h + 20.0)).min(1.0);
-        let (w, h) = (w * scale, h * scale);
-        let x = (sw - w) / 2.0;
-        let y = (sh - h) / 2.0 + (1.0 - f) * 12.0;
-        let p = Rect::new(x, y, w, h);
+        // Whole in a small window, bigger in a large one.
+        let _page = scale::Page::at(scale::to_fit(w + 20.0, h + 20.0, 1.4));
+        let (sw, sh) = (scale::width(), scale::height());
+        draw_rectangle(0.0, 0.0, sw, sh, Color::new(0.0, 0.0, 0.02, 0.6 * f));
+        let p = Rect::new((sw - w) / 2.0, (sh - h) / 2.0 + (1.0 - f) * 12.0, w, h);
         panel(p, f);
 
-        let s = |v: f32| v * scale;
-        text_bold("Controls", x + s(pad), y + s(pad) + s(14.0), s(20.0), fade(TEXT, f));
+        text_bold("Controls", p.x + pad, p.y + pad + 14.0, 20.0, fade(TEXT, f));
         let hint = format!("{} v{}  ·  click anywhere to close", crate::config::APP_NAME, crate::config::APP_VERSION);
-        text(&hint, x + w - s(pad) - measure(&hint, s(12.0)), y + s(pad) + s(12.0), s(12.0), fade(TEXT_MUTED, f));
+        text(&hint, p.right() - pad - measure(&hint, 12.0), p.y + pad + 12.0, 12.0, fade(TEXT_MUTED, f));
 
         for (ci, col) in COLUMNS.iter().enumerate() {
-            let cx = x + s(pad) + ci as f32 * s(col_w + gap);
-            let mut ry = y + s(pad) + s(44.0);
+            let x = p.x + pad + ci as f32 * (col_w + gap);
+            let mut y = p.y + pad + 44.0;
             for &(key, desc) in *col {
                 if key == "#" {
-                    super::widgets::section(cx, ry, s(col_w - 16.0), desc, f);
+                    section(x, y, col_w, desc, f);
                 } else {
-                    let kw = keycap(cx, ry + s(12.0), key, s(11.0), f);
-                    text(desc, cx + kw + s(10.0), baseline(ry + s(12.0), s(13.0)), s(13.0), fade(TEXT_DIM, f));
+                    let kw = keycap(x, y + 12.0, key, 11.0, f);
+                    let desc = cut(desc, col_w - kw - 10.0, 13.0);
+                    text(&desc, x + kw + 10.0, baseline(y + 12.0, 13.0), 13.0, fade(TEXT_DIM, f));
                 }
-                ry += s(row_h);
+                y += row_h;
             }
         }
     }

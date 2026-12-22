@@ -460,6 +460,22 @@ impl Sonic {
         Sonic { character, kit: character.kit(), ..Sonic::new(at) }
     }
 
+    /// Moved by `-d` px (the world's origin moved by `d`).
+    pub fn shift(&mut self, d: Vec2) {
+        self.pos -= d;
+        self.spawn -= d;
+        if let Some((_, a, b)) = &mut self.climb_up {
+            *a -= d;
+            *b -= d;
+        }
+        if let Some(h) = &mut self.homing {
+            *h -= d;
+        }
+        for t in &mut self.targets {
+            *t -= d;
+        }
+    }
+
     /// Back at `at` after losing a life: the same character, fresh.
     pub fn reborn(&mut self, at: Vec2) {
         *self = Sonic::as_character(at, self.character);

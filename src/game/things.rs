@@ -355,9 +355,8 @@ impl Things {
         }
     }
 
-    /// Everything moved `dx` px to the left (infinite world).
-    pub fn shift(&mut self, dx: f32) {
-        let d = vec2(dx, 0.0);
+    /// Everything moved by `-d` px (the world's origin moved by `d`).
+    pub fn shift(&mut self, d: Vec2) {
         for b in &mut self.bridges {
             for l in &mut b.logs {
                 l.2 -= d;
@@ -376,8 +375,9 @@ impl Things {
             w.pos -= d;
         }
         for s in &mut self.spike_logs {
-            s.x0 -= dx;
-            s.x1 -= dx;
+            s.x0 -= d.x;
+            s.x1 -= d.x;
+            s.top -= d.y;
         }
         for r in &mut self.rocks {
             r.pos -= d;

@@ -76,8 +76,8 @@ DISPLAY=:99 import -window root shot.png
 Shortcuts: `--no-title`, `--act=N` (1–7), `--special-stage=N`,
 `--3d=run` / `--3d=zone`, `--benchmark`, `--verify-challenges`; the studio:
 `target/debug/gravity_studio --characters` or
-`--sprite-regions[=sonic|tails|…|zone|custom:NAME]` (the game's same
-options open the studio). The settings file is
+`--sprite-regions[=sonic|tails|…|zone|custom:NAME]` or `--sounds` (the
+game's same options open the studio). The settings file is
 `$HOME/.config/gravity_engine/settings.json` (`"character": "exe"`,
 lowercase; `"show_title": false`).
 
@@ -130,6 +130,9 @@ player sees, not the code.
   shapes).
 - `src/physics/`, `src/ui/`, `src/audio/` — the sandbox's physics, the
   interface, sound and music (all synthesised or the player's own files).
+  Pages and big panels are laid out for a design size and scaled to the
+  window: hold a `ui::scale::Page` and use `scale::width()`,
+  `scale::height()` and `scale::camera()` in them, not macroquad's.
   The Sonic game plays its sounds as cues (`audio/pack.rs`: each cue's
   file found by name, by Sonic 1 sound test number or chosen in
   `sounds.json`, else the synthesised one); the studio's Sounds page is

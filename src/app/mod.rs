@@ -278,6 +278,10 @@ pub struct App {
     last_size: (f32, f32),
     screenshot: bool,
     pub quit: bool,
+    /// When Esc was pressed with nothing left to close (again: quit).
+    quit_asked: f64,
+    /// Seconds the world has been empty (then it says how to begin).
+    empty_for: f32,
 }
 
 impl App {
@@ -425,6 +429,8 @@ impl App {
             last_size: size,
             screenshot: false,
             quit: false,
+            quit_asked: f64::MIN,
+            empty_for: 0.0,
         };
         let n = preload.len();
         for (i, path) in preload.into_iter().enumerate() {
@@ -541,13 +547,7 @@ impl App {
         }
         self.poll_studio();
 
-        let arena = self.arena();
-        if (arena.0 - self.last_size.0).abs() > 1.0 || (arena.1 - self.last_size.1).abs() > 1.0 {
-            self.world.resize(arena);
-            self.camera.set_arena(vec2(arena.0, arena.1), vec2(sw, sh));
-            self.last_size = arena;
-        }
-
+        self.follow_window();
         self.recentre();
         self.update_skins();
         self.poll_pad();
@@ -675,8 +675,14 @@ impl App {
                 }
             } else if self.challenge.is_some() {
                 actions.push(Action::ChallengeExit);
-            } else {
+            } else if self.game.is_some() && self.level_editor.is_none() {
+                // An act or a run waits behind the library.
+                actions.push(Action::LeaveAct);
+            } else if get_time() - self.quit_asked < 3.0 {
                 self.quit = true;
+            } else {
+                self.quit_asked = get_time();
+                self.toasts.status("quit", "Esc again to quit");
             }
             return;
         }
@@ -908,7 +914,8 @@ impl App {
         self.drawer.update(dt, &mut self.s, top, input, actions);
         self.spawner.update(dt, &mut self.s, input);
         // The tool is fixed during challenges, and the card would hide the level.
-        if self.challenge.is_none() {
+        // (The spawner takes the clicks, and its place, while it is open.)
+        if self.challenge.is_none() && !self.spawner.is_open() {
             self.card.selected = self.selection.len();
             self.card.grains = self.grains.len();
             self.card.update(dt, &mut self.s, input, actions);
@@ -1395,8 +1402,13 @@ impl App {
                 self.toggle_sonic(at);
             }
             Action::LoadSonicSheet => self.pick_sonic_sheet(),
-            Action::LoadSonicSounds => self.add_sounds(),
+            Action::LoadSonicSounds => self.edit_sounds_or_studio(),
             Action::EditSpriteRegions => self.edit_regions_or_studio(None),
+            Action::LeaveAct => {
+                self.refresh_levels();
+                self.library.open_sonic();
+                self.toasts.status("leave", "Waiting  ·  Esc: back to it  ·  Q: quit");
+            }
             Action::LevelContinue => self.level_continue(),
             Action::OpenAct(i) => self.open_act(i),
             Action::RandomAct { edit } => self.random_act(edit),
@@ -1992,7 +2004,9 @@ impl App {
     }
 
     fn simulate(&mut self, dt: f32, mouse: Vec2) {
-        let running = !self.paused || self.step_once;
+        // An act waits while the library is open over it.
+        let waiting = self.library.fader.open && self.game.is_some();
+        let running = (!self.paused && !waiting) || self.step_once;
         let time_scale = self.s.time_scale * self.slow_factor();
         let step = if self.step_once { crate::config::PHYSICS_DT } else { dt * time_scale };
         if running {
@@ -2360,13 +2374,14 @@ impl App {
         let _span = crate::profile::span("draw/interface");
         let (m, world_mouse) = (input.mouse, m);
         let top = self.hud.bottom();
+        self.draw_empty_hint(dt);
         if self.debug {
             let stats =
                 debug::DebugStats { paused: self.paused, time_scale: self.s.time_scale, zoom: self.camera.zoom };
             debug::draw_panel(&self.world, &self.objects, &stats, world_mouse, top);
         }
 
-        if self.challenge.is_none() {
+        if self.challenge.is_none() && !self.spawner.is_open() {
             self.card.draw(&self.s, m);
         }
         let np = self.audio.now_playing();
@@ -2432,6 +2447,49 @@ impl App {
         self.help.draw();
         self.draw_rec_indicator(top);
         self.draw_rewind(top);
+    }
+
+    /// An empty world says how to begin.
+    fn draw_empty_hint(&mut self, dt: f32) {
+        let empty = self.objects.is_empty()
+            && self.softs.is_empty()
+            && self.grains.is_empty()
+            && self.gadgets.is_empty()
+            && self.zones.is_empty()
+            && self.sonic.is_none()
+            && self.game.is_none()
+            && self.editor.is_none()
+            && self.level_editor.is_none()
+            && self.challenge.is_none()
+            && self.stroke.is_none()
+            && self.jobs.is_empty();
+        let busy = self.paused || self.spawner.is_open() || self.title.is_some() || self.player_body.is_some();
+        if !empty || busy {
+            self.empty_for = 0.0;
+            return;
+        }
+        self.empty_for += dt;
+        let f = ((self.empty_for - 0.5) / 0.6).clamp(0.0, 1.0) * 0.8;
+        if f <= 0.0 {
+            return;
+        }
+        let rows: [&[(&str, &str)]; 2] = [
+            &[("N", "shapes"), ("A", "images"), ("E", "examples, challenges, Sonic")],
+            &[("Tab", "tools"), ("Space", "settings"), ("F1", "every key")],
+        ];
+        let (w, h) = (screen_width(), screen_height());
+        theme::text_centered("Nothing here yet", w / 2.0, h / 2.0 - 40.0, 16.0, theme::fade(theme::TEXT_DIM, f));
+        for (k, row) in rows.iter().enumerate() {
+            let cap = |key: &str| (theme::measure(key, 11.0) + 11.0).max(11.0 * 1.7);
+            let wide = |(key, what): &(&str, &str)| cap(key) + 8.0 + theme::measure(what, 13.0);
+            let total: f32 = row.iter().map(wide).sum::<f32>() + 24.0 * (row.len() - 1) as f32;
+            let (mut x, y) = ((w - total) / 2.0, h / 2.0 - 6.0 + k as f32 * 30.0);
+            for (key, what) in *row {
+                let cw = theme::keycap(x, y, key, 11.0, f);
+                theme::text(what, x + cw + 8.0, theme::baseline(y, 13.0), 13.0, theme::fade(theme::TEXT_MUTED, f));
+                x += cw + 8.0 + theme::measure(what, 13.0) + 24.0;
+            }
+        }
     }
 
     fn draw_rec_indicator(&self, top: f32) {

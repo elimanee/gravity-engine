@@ -6,6 +6,22 @@ described on the [releases page](https://github.com/elimanee/gravity-engine/rele
 
 ## [Unreleased]
 
+### Added
+- The studio's **Sounds** page has a **list to choose from**: a click on what a sound plays opens every choice (automatic, the game's own, each of your files, with the other sounds that play it), each one playing as it is clicked or gone through with `↑` `↓`. WAVs or a zip of them can also be **dropped** on the page, or on the studio's first page
+- An **empty world** says how to begin: the keys for shapes, images, examples, tools, settings and help, until there is something in it
+
+### Changed
+- Every page of the **studio** fits its window: whole in a small one (*Save* and *Close* of the character editor were past the edge at 800 × 600), and bigger in a large one, its letters still sharp. So do the game's **library, tool picker and help** (`F1`), and the level and challenge editors' bars stay whole in a narrow window. The character editor's moves have more room for their settings, and the help is in four even columns
+- `Esc` while **playing an act** or the endless run opens the library over it, and the act waits: `Esc` again goes back to it. In the sandbox, `Esc` with nothing left to close asks to be pressed again before it quits (it used to close the game, and the scene with it, at once). `Q` still quits
+- *Sonic sounds…* in the settings opens the studio's Sounds page, where *Add sounds…* takes the files
+- In the studio, messages show at the bottom of its first page and of the Sounds page, not over their titles
+
+### Fixed
+- **Resizing or maximising the window while playing** an act, a level or the endless run no longer drops the character through the ground (a life lost): the character, badniks, rings and the view follow the ground
+- The first message at the top of the window was cut by its edge
+- Labels no longer run past their buttons; the studio's cards show their whole text; `▶` on a sound no file plays says so instead of doing nothing; in a narrow window, the 3D mode's hint and pause text fit, and the hint no longer covers the speed
+- The tool's options are put away while the shape spawner is open (they were under it)
+
 ## [3.6.0]
 
 ### Added

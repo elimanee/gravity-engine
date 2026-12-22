@@ -667,9 +667,8 @@ impl Game {
         self.spikes = keep;
     }
 
-    /// Everything moved `dx` px to the left (infinite world).
-    pub fn shift(&mut self, dx: f32) {
-        let d = vec2(dx, 0.0);
+    /// Everything moved by `-d` px (the world's origin moved by `d`).
+    pub fn shift(&mut self, d: Vec2) {
         for e in &mut self.enemies {
             e.pos -= d;
             e.home -= d;
@@ -704,7 +703,7 @@ impl Game {
         if let Some(h) = &mut self.hunter {
             h.pos -= d;
         }
-        self.things.shift(dx);
+        self.things.shift(d);
         if let Some(g) = &mut self.goal {
             *g -= d;
         }
@@ -712,6 +711,9 @@ impl Game {
             b.pos -= d;
             b.home -= d;
             b.anchor -= d;
+            if let Some(y) = &mut b.floor {
+                *y -= d.y;
+            }
         }
         if let Some((p, _)) = &mut self.checkpoint {
             *p -= d;

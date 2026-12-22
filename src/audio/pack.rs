@@ -425,6 +425,11 @@ impl SoundPack {
 
 /// Copy sound files into `dir`: WAV files as they are, and a zip's WAV
 /// files (wherever they are in it). Returns how many were copied.
+/// A file [`install`] can take sounds from (by its name).
+pub fn is_sound(p: &Path) -> bool {
+    p.extension().is_some_and(|e| e.eq_ignore_ascii_case("wav") || e.eq_ignore_ascii_case("zip"))
+}
+
 pub fn install(paths: &[PathBuf], dir: &Path) -> Result<usize, String> {
     std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     let mut copied = 0;

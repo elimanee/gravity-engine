@@ -2,7 +2,7 @@
 //! rectangle, so layout code only has to compute rectangles once.
 
 use super::theme::*;
-use super::Input;
+use super::{scale, Input};
 use macroquad::prelude::*;
 
 /// Persistent drag state of a slider.
@@ -80,6 +80,18 @@ pub fn draw_toggle_row(row: Rect, label: &str, on: bool, hovered: bool, f: f32) 
     draw_circle(kx, sw.y + 10.0, 7.5, fade(TEXT, f));
 }
 
+/// `s` shortened with an ellipsis to fit `width` px.
+pub fn cut(s: &str, width: f32, size: f32) -> String {
+    if measure(s, size) <= width {
+        return s.to_string();
+    }
+    let mut out = s.to_string();
+    while !out.is_empty() && measure(&format!("{out}…"), size) > width {
+        out.pop();
+    }
+    format!("{}…", out.trim_end())
+}
+
 /// Clickable button. Returns true when clicked this frame.
 pub fn button(r: Rect, input: &mut Input) -> bool {
     if input.left_pressed && !input.consumed && r.contains(input.mouse) {
@@ -99,8 +111,11 @@ pub fn draw_button(r: Rect, label: &str, hovered: bool, active: bool, f: f32) {
     };
     rrect(r, 7.0, bg);
     rrect_lines(r, 7.0, 1.0, fade(if hovered || active { BORDER_HI } else { BORDER }, f));
-    let size = 13.0;
-    text_centered(label, r.x + r.w / 2.0, r.y + r.h / 2.0, size, fade(TEXT, f));
+    // A label too long for its button is set smaller, then cut.
+    let room = r.w - 8.0;
+    let size = [13.0, 12.0, 11.0].into_iter().find(|&s| measure(label, s) <= room).unwrap_or(11.0);
+    let label = cut(label, room, size);
+    text_centered(&label, r.x + r.w / 2.0, r.y + r.h / 2.0, size, fade(TEXT, f));
 }
 
 /// `< value >` selector. Returns -1 / +1 when an arrow is clicked.
@@ -145,7 +160,7 @@ pub fn set_clip_scale(scale: Option<f32>) {
 
 pub fn clip(r: Option<Rect>) {
     let custom = f32::from_bits(CLIP_SCALE.load(std::sync::atomic::Ordering::Relaxed));
-    let dpi = if custom > 0.0 { custom } else { screen_dpi_scale() };
+    let dpi = if custom > 0.0 { custom } else { screen_dpi_scale() * scale::current() };
     let mut gl = unsafe { get_internal_gl() };
     gl.flush();
     gl.quad_gl.scissor(

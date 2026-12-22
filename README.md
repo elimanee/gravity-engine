@@ -28,9 +28,9 @@ A 2D physics sandbox built with Rust, [macroquad](https://github.com/not-fl3/mac
 ![The studio's page: three cards, Characters with three made-up characters running, Sprite regions with a sheet of Sonic's pictures, one of them boxed with its centre, and Sounds with a row of bars like a sound wave; under the middle one, buttons for Sonic, Tails, Knuckles, Amy, Exe and the zone](docs/screenshots/studio.png)
 
 - **The studio** (`gravity_studio`, beside the game): the character editor, the sprite region editor and the game's sounds are a program of their own, opened on a page to choose between them. The game's buttons for them (Library → Sonic → *Characters*, *Edit sprite regions…*) open it, and the game reads the characters, sheets and sounds again when it is closed. See [The studio](#the-studio).
-- **Sounds of your own for the Sonic game**: the jump, rings, springs, badniks, monitors, star posts, the signpost, the tally, drowning and the rest (27 sounds) can play from WAV files you provide. A rip of Sonic 1's sound effects, named by their sound test numbers (`S1_A0.wav`…), is **recognised as it is**: *Sonic sounds…* in the settings takes the WAVs or the zip they came in, and 26 of the 27 play from it at once. The studio's **Sounds** page lists them all, to listen to each and choose another file or the game's own. See [Your own sounds](#your-own-sounds). *(No sounds from any game are included.)*
+- **Sounds of your own for the Sonic game**: the jump, rings, springs, badniks, monitors, star posts, the signpost, the tally, drowning and the rest (27 sounds) can play from WAV files you provide. A rip of Sonic 1's sound effects, named by their sound test numbers (`S1_A0.wav`…), is **recognised as it is**: *Sonic sounds…* in the settings opens the studio's Sounds page, whose *Add sounds…* takes the WAVs or the zip they came in (or drop them on it), and 26 of the 27 play from it at once. The page lists them all, to listen to each and choose another file or the game's own. See [Your own sounds](#your-own-sounds). *(No sounds from any game are included.)*
 
-![The character editor: Ember, an orange character drawn like Knuckles, gliding in the preview; beside it its colours, its physics (faster, quicker, floatier in the air) and its four moves: an air dash and a glide on the jump button, a stomp and a boost on X, and it is a ring magnet](docs/screenshots/character-editor.png)
+![The character editor: Ember, an orange character drawn like Knuckles, boosting in the preview; beside it its colours, its physics (faster, quicker, floatier in the air) and its four moves: an air dash and a glide on the jump button, a stomp and a boost on X, and it is a ring magnet](docs/screenshots/character-editor.png)
 
 - **Characters of your own** (in the studio, or Library → Sonic → *Characters*): give one a name, the look of a built-in character in **colours of your choosing**, how it runs and jumps (top speed, acceleration, jump, gravity, air control), and **up to eight moves to mix**, each on the jump button (in the air) or on `X`: a **double jump**, an **air dash**, a **homing attack** that goes for the nearest badnik or monitor (and bounces off it, ready for the next), a **stomp** straight down that breaks the badniks where it lands, something to **throw** that breaks badniks and monitors, Sonic Mania's **drop dash**, Sonic CD's **peel out**, Sonic 3's **insta-shield** and **bounce**, a **wall jump**, a **boost** with its gauge, and the built-in characters' own: flying, gliding (climbing or not), the hammer and the teleport. Each has its setting (how high, how fast, how far). They can also be a **ring magnet** and **breathe underwater**. The preview plays every move; **Try in 2D** and **Try in 3D** play the character as it is, saved or not, and `Esc` comes back. They play everywhere the others do: the acts, your levels, the endless run, the special stages, the sandbox and the 3D mode, chosen with *Yours* under *Play as* or `Shift+N`.
 - For a look of their own: **Make from drawing** makes them a sprite sheet from the game's drawing, in their colours, to paint over in the sprite region editor, or **Choose a picture…** takes any sheet; in 3D, any model of your model pack, by its name in `models.dat`, coloured like them. See [Characters of your own](#characters-of-your-own).
@@ -213,7 +213,7 @@ The character editor, the sprite region editor and the Sonic game's sounds are a
   - **Bounce** (Sonic 3's bubble shield): straight down, and back up off the ground higher than a jump, every move ready again, as often as it is pressed.
   - **Wall jump**: against a wall in the air, a kick off it, up and away (they do not steer for a moment); it can be done again at the next wall, and makes the other moves ready again. Away from walls the press goes to the next block, so a wall jump first and a double jump after work together.
   - **Boost**: hold `X` on the ground or in the air: at least twice their top speed the way they go, breaking badniks and walls that break, falling slowly in the air, for so many seconds. A gauge shows what is left (over their head in 2D, under the rings in 3D); it fills again slowly.
-- **Try in 2D** plays the character on the test track (with badniks to try the moves on), **Try in 3D** in the 3D zone, as edited, saved or not; `Esc` comes back to the editor. **Play as ▶** keeps it and chooses it.
+- **Try in 2D** plays the character on the test track (with badniks to try the moves on), **Try in 3D** in the 3D zone, as edited, saved or not; `Esc` comes back to the editor. **Use in game** keeps it and makes the game play as it (*Play as ▶* when the editor is open in the game itself).
 - **3D model**: by default the base's model, in their colours. With a model pack (see [3D models](#3d-models)), ◀ ▶ go through the names in its `models.dat`, or type one.
 - **Sprite sheet**: the game draws them as their base in their colours. *Make from drawing* makes a sheet of them from that drawing, every animation their moves need included (`custom-<name>.png` in the Sonic folder, with its regions), to play as it is or paint over in the sprite region editor (*Edit regions*); *Choose a picture…* makes any picture their sheet, to lay out there.
 
@@ -364,10 +364,12 @@ Without them, everything is drawn with shapes.
 
 The Sonic game's sounds (in the acts, your levels, the endless run, the special stages and the 3D mode) can play from WAV files of your own, kept in `~/.config/gravity_engine/sonic/sounds/`. Nothing is copied into the program: the sounds stay on your computer, and without them the game plays its own.
 
-- *Sonic sounds…* in the settings (or **Add sounds…** on the studio's Sounds page) puts WAV files there, or the WAVs of a zip.
+- **Add sounds…** on the studio's Sounds page (*Sonic sounds…* in the game's settings opens it) puts WAV files there, or the WAVs of a zip. Dropping them on the page does the same.
 - A file is used for a sound when it is **named after it** (`jump.wav`, `ring.wav`, `spring.wav`, `ring_loss.wav`, `badnik.wav`, `monitor.wav`, `checkpoint.wav`, `signpost.wav`…), or when it is named by its number in **Sonic 1's sound test**, as rips of its sound effects are (`S1_A0.wav` the jump, `S1_B5.wav` a ring…): such a rip plays at once for 26 of the 27 sounds. (Sonic 1 has no spin dash to rev; that one stays the game's own, and its *dash* is the one Sonic 2's spin dash took.)
-- **Sounds** in the studio (or `gravity_studio --sounds`) lists the 27, with the file each plays. `▶` listens; `◀ ▶` steps through *Auto* (by name or number, as above), *The game's own* and each file, playing each. *Save* keeps the choices in `sounds/sounds.json`, and the game plays them at once.
+- **Sounds** in the studio (or `gravity_studio --sounds`) lists the 27, with the file each plays. `▶` listens. A click on what a sound plays opens the list of choices: *Automatic* (by name or number, as above), *The game's own* and each file, with the other sounds that play it; each plays as you click it, and `↑` `↓` go through them (as do the `◀ ▶` beside the name). *Save* keeps the choices in `sounds/sounds.json`, and the game plays them at once.
 - 8, 16, 24 and 32-bit and float WAVs at any rate are read, mono or stereo. The web version keeps its own sounds.
+
+![The list of choices for the spin dash's sound: automatic, the game's own and eight files, each with the other sounds that play it; whoosh.wav is chosen](docs/screenshots/sounds-list.png)
 
 ## What's new in 2.9
 
@@ -613,7 +615,7 @@ Press **F1** in the app for the full list.
 | `F12` / `F11` | Screenshot / start or stop a GIF recording (scene only, without UI) |
 | `D` | Debug overlay |
 | `F1` | Help |
-| `Esc` | Close the top-most panel, or quit |
+| `Esc` | Close the top-most panel · in an act, open the library (the act waits; again: back to it) · with nothing open, press it twice to quit |
 | `Q` | Quit |
 
 ## Download

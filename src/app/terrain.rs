@@ -8,6 +8,7 @@
 use super::skins::{bake_terrain, bake_terrain_ledge};
 use super::*;
 use crate::sonic::zone::{self, Column, Grid, Piece, Terrain};
+use crate::ui::scale;
 use crate::ui::theme::*;
 use crate::ui::widgets::{button, clip, draw_button, draw_stepper, section, stepper};
 use image::RgbaImage;
@@ -193,7 +194,7 @@ impl TerrainEditor {
     }
 
     fn layout(&self) -> Layout {
-        let (sw, sh) = (screen_width(), screen_height());
+        let (sw, sh) = (scale::width(), scale::height());
         let preview = Rect::new(12.0, sh - 12.0 - PREVIEW_H, sw - 24.0, PREVIEW_H);
         let body_h = preview.y - 8.0 - TOP;
         let side = Rect::new(sw - 12.0 - SIDE_W, TOP, SIDE_W, body_h);
@@ -712,7 +713,7 @@ impl App {
 
     /// A frame of the terrain editor, over the whole screen.
     pub(super) fn terrain_frame(&mut self, dt: f32) {
-        set_default_camera();
+        let _page = scale::Page::new(1060.0, 690.0, 1.3);
         let mut input = Input::gather();
         let Some(ed) = self.terrain_ed.as_mut() else { return };
         let ask = ed.update(dt, &mut input);

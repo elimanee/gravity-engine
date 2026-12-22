@@ -13,6 +13,7 @@ use crate::sonic::custom::{self, Custom, PREVIEW};
 use crate::sonic::kit::{Ability, Block, Button as Key, Kit, Physics, MOST_BLOCKS};
 use crate::sonic::sheet::{self, Owner, Sheet};
 use crate::sonic::{art, maker, Character, SCALE};
+use crate::ui::scale;
 use crate::ui::theme::*;
 use crate::ui::widgets::{
     button, clip, draw_button, draw_slider, draw_stepper, draw_toggle_row, section, stepper, SliderSpec, SliderState,
@@ -20,8 +21,8 @@ use crate::ui::widgets::{
 };
 
 const TOP: f32 = 56.0;
-const LIST_W: f32 = 184.0;
-const MID_W: f32 = 400.0;
+const LIST_W: f32 = 170.0;
+const MID_W: f32 = 382.0;
 const GAP: f32 = 12.0;
 const PAD: f32 = 14.0;
 const LIST_ROW: f32 = 40.0;
@@ -277,7 +278,7 @@ impl CharEditor {
     }
 
     fn layout(&self) -> Layout {
-        let (sw, sh) = (screen_width(), screen_height());
+        let (sw, sh) = (scale::width(), scale::height());
         let total = (sw - 2.0 * GAP).min(LIST_W + MID_W + 2.0 * GAP + 600.0);
         let x0 = ((sw - total) / 2.0).max(GAP);
         let h = (sh - TOP - GAP).max(400.0);
@@ -323,7 +324,7 @@ impl CharEditor {
         y += 28.0 + 14.0;
         let colours_y = y;
         y += 22.0;
-        let reset_w = 96.0;
+        let reset_w = 108.0;
         let sw3 = (mw - reset_w - 3.0 * 8.0) / 3.0;
         let swatches = std::array::from_fn(|k| Rect::new(mx + k as f32 * (sw3 + 8.0), y, sw3, 30.0));
         let base_colours = Rect::new(mx + mw - reset_w, y, reset_w, 30.0);
@@ -343,8 +344,14 @@ impl CharEditor {
         y += 28.0 + 26.0;
         let sheet_y = y;
         y += 22.0 + 20.0;
+        // As wide as their labels need.
         let third = (mw - 12.0) / 3.0;
-        let sheet_buttons = std::array::from_fn(|k| Rect::new(mx + k as f32 * (third + 6.0), y, third, 28.0));
+        let mut x = mx;
+        let sheet_buttons = [16.0, 2.0, -18.0].map(|more| {
+            let r = Rect::new(x, y, third + more, 28.0);
+            x += r.w + 6.0;
+            r
+        });
 
         // The right: how they move, and their moves.
         let (rx, rw) = (right.x + PAD, right.w - 2.0 * PAD);
@@ -364,16 +371,16 @@ impl CharEditor {
         y += 22.0 + 16.0;
         let moves_y = y;
         let base_moves = Rect::new(rx + rw - 130.0, y - 2.0, 130.0, 22.0);
-        y += 22.0 + 18.0;
+        y += 22.0 + 24.0;
         // The moves close up to fit (the add button and a summary under them).
         let n = self.draft.kit.blocks.len();
-        let room = right.bottom() - PAD - y - 30.0 - 22.0 - 8.0 - 2.0 * 16.0;
+        let room = right.bottom() - PAD - y - 30.0 - 36.0 - 8.0 - 2.0 * 16.0;
         let block_h = if n > 0 { (room / n as f32).clamp(34.0, BLOCK_H) } else { BLOCK_H };
         let blocks = (0..n)
             .map(|k| {
                 let by = y + k as f32 * block_h;
-                let kind = Rect::new(rx, by, 168.0, 32.0);
-                let key = Rect::new(kind.right() + 6.0, by, 92.0, 32.0);
+                let kind = Rect::new(rx, by, 156.0, 32.0);
+                let key = Rect::new(kind.right() + 6.0, by, 86.0, 32.0);
                 let remove = Rect::new(rx + rw - 28.0, by, 28.0, 32.0);
                 let up = Rect::new(remove.x - 32.0, by, 28.0, 32.0);
                 let setting =
@@ -383,7 +390,7 @@ impl CharEditor {
             .collect();
         y += n as f32 * block_h;
         let add = Rect::new(rx, y, 150.0, 30.0);
-        let about_y = y + 30.0 + 22.0;
+        let about_y = y + 30.0 + 36.0;
         Layout {
             list,
             rows,
@@ -745,13 +752,19 @@ impl CharEditor {
                     draw_circle(r.x + 16.0, r.y + r.h / 2.0, 7.0, dot);
                     let name = crate::ui::library::fit(&c.name, r.w - 40.0, 13.0);
                     text_bold(&name, r.x + 30.0, r.y + 16.0, 13.0, TEXT);
-                    let about = format!("as {}  ·  {} moves", c.base.short(), c.kit.blocks.len());
+                    let n = c.kit.blocks.len();
+                    let about = format!("{} · {n} move{}", c.base.short(), if n == 1 { "" } else { "s" });
+                    let about = crate::ui::widgets::cut(&about, r.w - 36.0, 10.5);
                     text(&about, r.x + 30.0, r.y + 30.0, 10.5, TEXT_MUTED);
                 }
             }
         }
         if custom::count() == 0 {
-            let lines = crate::ui::library::wrap("Make one: its looks, how it moves and its moves", p.w - 24.0, 11.0);
+            let lines = crate::ui::library::wrap(
+                "Make one: what it looks like, how it runs and jumps, what it can do",
+                p.w - 24.0,
+                11.0,
+            );
             for (k, line) in lines.iter().enumerate() {
                 text(line, p.x + 12.0, p.y + 100.0 + k as f32 * 15.0, 11.0, TEXT_MUTED);
             }
@@ -825,7 +838,7 @@ impl CharEditor {
             draw_line(x, r.y + 6.0, x, r.y + r.h - 6.0, 1.2, TEXT);
         }
         let hint = if self.draft.model.is_empty() {
-            "Or a name from your model pack's models.dat (◀ ▶ go through them)".to_string()
+            "Or a name from your model pack (◀ ▶ go through them)".to_string()
         } else if self.models.iter().any(|n| n.eq_ignore_ascii_case(&self.draft.model)) {
             "In your model pack".to_string()
         } else {
@@ -842,7 +855,7 @@ impl CharEditor {
         text(&about, mx, l.sheet_y + 36.0, 12.0, if has_sheet { SUCCESS } else { TEXT_DIM });
         let saved = self.was.is_some();
         for (k, (r, label)) in
-            l.sheet_buttons.iter().zip(["Make from drawing", "Choose a picture…", "Edit regions"]).enumerate()
+            l.sheet_buttons.iter().zip(["Make from drawing", "Choose picture…", "Edit regions"]).enumerate()
         {
             let ok = match k {
                 0 => saved,
@@ -880,7 +893,7 @@ impl CharEditor {
         let screen = vec2(pv.x + pv.w / 2.0, ground - feet * z - hop);
         // Zoomed in on the screen (`from_display_rect` would flip y: it is
         // meant for render targets).
-        let (sw, sh) = (screen_width(), screen_height());
+        let (sw, sh) = (scale::width(), scale::height());
         let r = Rect::new(-screen.x / z, -screen.y / z, sw / z, sh / z);
         let cam = Camera2D { target: r.center(), zoom: vec2(2.0 / r.w, 2.0 / r.h), ..Default::default() };
         clip(Some(pv));
@@ -891,7 +904,7 @@ impl CharEditor {
             art::draw_at(&s, self.clock);
         }
         art::move_effects(&s, self.clock);
-        set_default_camera();
+        scale::camera();
         clip(None);
         text(caption, pv.x + 12.0, baseline(pv.y + 16.0, 12.0), 12.0, TEXT_DIM);
         let page = format!("{} / {n}", k + 1);
@@ -1003,7 +1016,7 @@ impl App {
 
     /// A frame of the editor, over the whole screen.
     pub(super) fn chars_frame(&mut self, dt: f32) {
-        set_default_camera();
+        let _page = scale::Page::new(1060.0, 700.0, 1.6);
         self.sonic_sheets_once();
         let mut input = Input::gather();
         let Some(ed) = self.chars.as_mut() else { return };
@@ -1215,7 +1228,7 @@ impl App {
         }
         let s = format!("Trying {} as edited  ·  Esc: back to the editor", custom::label(PREVIEW));
         let w = measure(&s, 13.0) + 28.0;
-        let r = Rect::new((screen_width() - w) / 2.0, screen_height() - 52.0, w, 32.0);
+        let r = Rect::new((scale::width() - w) / 2.0, scale::height() - 52.0, w, 32.0);
         rrect(r, 10.0, alpha(SURFACE, 0.92));
         rrect_lines(r, 10.0, 1.0, BORDER_HI);
         text_centered(&s, r.x + r.w / 2.0, r.y + r.h / 2.0, 13.0, TEXT);

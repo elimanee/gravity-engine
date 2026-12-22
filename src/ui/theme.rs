@@ -1,6 +1,7 @@
 //! Visual language: palette, typography and drawing primitives shared by
 //! every UI element.
 
+use super::scale;
 use macroquad::prelude::*;
 use std::cell::RefCell;
 
@@ -79,14 +80,23 @@ fn with_font<R>(bold: bool, f: impl FnOnce(Option<&Font>) -> R) -> R {
 }
 
 fn draw_str(s: &str, x: f32, y: f32, size: f32, color: Color, bold: bool) {
+    // In a page shown at a scale, the letters are the size they show at (so
+    // they stay sharp) and sit on whole pixels.
+    let k = scale::current();
+    let (font_size, font_scale) = glyphs(size, k);
     with_font(bold, |font| {
         draw_text_ex(
             s,
-            x.round(),
-            y.round(),
-            TextParams { font, font_size: size.round() as u16, color, ..Default::default() },
+            (x * k).round() / k,
+            (y * k).round() / k,
+            TextParams { font, font_size, font_scale, color, ..Default::default() },
         );
     });
+}
+
+/// The font size and scale that show text of `size` in a page at `k`.
+fn glyphs(size: f32, k: f32) -> (u16, f32) {
+    ((size * k).round().max(5.0) as u16, 1.0 / k)
 }
 
 /// Draw text with its baseline at `y`.
@@ -99,11 +109,13 @@ pub fn text_bold(s: &str, x: f32, y: f32, size: f32, color: Color) {
 }
 
 pub fn measure(s: &str, size: f32) -> f32 {
-    with_font(false, |font| measure_text(s, font, size.round() as u16, 1.0).width)
+    let (size, k) = glyphs(size, scale::current());
+    with_font(false, |font| measure_text(s, font, size, k).width)
 }
 
 pub fn measure_bold(s: &str, size: f32) -> f32 {
-    with_font(true, |font| measure_text(s, font, size.round() as u16, 1.0).width)
+    let (size, k) = glyphs(size, scale::current());
+    with_font(true, |font| measure_text(s, font, size, k).width)
 }
 
 /// Baseline that vertically centres a line of text of `size` on `cy`.

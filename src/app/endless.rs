@@ -134,15 +134,15 @@ pub(super) struct Endless {
 }
 
 impl Endless {
-    pub fn shift(&mut self, dx: f32) {
-        self.next -= dx;
-        self.start -= dx;
-        self.reached -= dx;
+    pub fn shift(&mut self, d: Vec2) {
+        self.next -= d.x;
+        self.start -= d.x;
+        self.reached -= d.x;
         for s in &mut self.stretches {
-            s.x1 -= dx;
+            s.x1 -= d.x;
         }
         for l in &mut self.lanterns {
-            l.x -= dx;
+            *l -= d;
         }
     }
 
@@ -535,9 +535,9 @@ mod tests {
         assert_eq!(e.record_x(), Some(1000.0 + 150.0 * PPM));
         // Everything moves back with the world.
         let mut moved = Endless { lanterns: e.lanterns.clone(), course: e.course.clone(), ..e };
-        moved.shift(400.0);
+        moved.shift(vec2(400.0, -120.0));
         assert_eq!(moved.record_x(), Some(600.0 + 150.0 * PPM));
-        assert_eq!(moved.lanterns[0], vec2(1100.0, 600.0));
+        assert_eq!(moved.lanterns[0], vec2(1100.0, 720.0));
         let e = moved;
         let short = Endless { record: 12.0, ..e };
         assert_eq!(short.record_x(), None, "not for a run that hardly began");
