@@ -6,6 +6,8 @@ described on the [releases page](https://github.com/elimanee/gravity-engine/rele
 
 ## [Unreleased]
 
+## [3.6.0]
+
 ### Added
 - **The studio** (`gravity_studio`): the character editor, the sprite region editor and the game's sounds as a program of their own, shipped beside the game. It opens on a page to choose between them (or straight onto a character's sheet or the zone's), closing one comes back to it, and *Try* works there as in the game. What it makes is kept where the game finds it; it never changes the game's settings but for *Use in game*, which makes the game play as the character from then on. `gravity_studio --characters`, `--sprite-regions[=WHO]` and `--sounds` open it on one
 - **Sounds of your own for the Sonic game**: its 27 sounds (the jump, rolling, the spin dash, skidding, springs, rings, losing them, getting hurt, losing a life, drowning, badniks, monitors, the shield, star posts, the signpost, the tally, the giant ring, going into a special stage, bumpers, crumbling ledges, smashed walls, splashes, air bubbles, the air running low, boss hits and explosions) play from WAV files in `sonic/sounds/` when there are some, in 2D, the special stages and 3D. A file is used when it is named after a sound (`jump.wav`, `ring.wav`…) or by its number in Sonic 1's sound test, as in rips of its sound effects (`S1_A0.wav`…): such a rip plays for 26 of them at once. *Sonic sounds…* in the settings puts WAVs or a zip of them in place. The studio's **Sounds** page lists the 27 with the file each plays, to listen to them and choose another file or the game's own (kept in `sounds.json`). Nothing of them is shipped; without them the game plays its own
@@ -51,6 +53,12 @@ described on the [releases page](https://github.com/elimanee/gravity-engine/rele
 - The ground's solid shape now follows its drawn top exactly: it was cut into convex parts only approximately, and as the ground goes all the way down that filled its dips (up to 20 px), so the character ran on air at the bottom of a slope and could not get on
 - A character coming down on the corner of the ground with their middle just above its top could slip into the ground and fall through it; they now land on the edge (and, lower down, the side stops them)
 - In the infinite world, pinned things moved twice as far as everything else whenever the world was brought back under the view: in the endless run the ground vanished from under the character after 200 m, and in the sandbox pinned objects jumped
+
+### Downloads
+- `gravity_engine-linux-x86_64` — the game for Linux (glibc 2.35 or newer; needs `libopenmpt` and the usual X11 / ALSA libraries)
+- `gravity_studio-linux-x86_64` — the studio for Linux: keep it beside the game, which opens it from its buttons
+- `gravity_engine-windows-x86_64.zip` — Windows build: unzip and run `gravity_engine.exe`, or `gravity_studio.exe` for the studio (keep the DLLs next to them)
+- Or play it in the browser: https://elimanee.github.io/gravity-engine/ (your own sprite and zone sheets, sounds and 3D models need the desktop version)
 
 ## [3.5.1]
 

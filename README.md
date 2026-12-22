@@ -4,7 +4,7 @@ A 2D physics sandbox built with Rust, [macroquad](https://github.com/not-fl3/mac
 
 ![Rust](https://img.shields.io/badge/Rust-2021-orange?logo=rust)
 ![Static Badge](https://img.shields.io/badge/Claude-yes-green?logo=claude)
-![Version](https://img.shields.io/badge/version-3.5-8b78ff)
+![Version](https://img.shields.io/badge/version-3.6-8b78ff)
 
 **[Play it in your browser](https://elimanee.github.io/gravity-engine/)**, or [download it](#download) for Linux and Windows.
 
@@ -42,6 +42,10 @@ A 2D physics sandbox built with Rust, [macroquad](https://github.com/not-fl3/mac
   - Each one sends on one of **four coloured channels**, red, green, blue or yellow, either while it is on, from the first press for good (*Stays on*), or switched at each press (*Flips*).
   - Lasers, thrusters, cannons, lamps, hooks, the new **piston** and **motors** can work **on a signal** instead of always, on an arrow key or on the beat. A piston put on an object slides it out and back (a plank becomes a door, a lift, a crusher); a motor on a signal turns while it is on.
   - With the Gadget or Link tool out, dashed **wires** of each channel's colour join what sends to what works on it, lit while the signal is on. Example scene *Chain reaction*.
+
+- **Random acts** (Library → Sonic → *Random act*): a new act every time, its ground generated as it goes (hills, pits of every sort, loops, the zone's gimmicks, routes on two levels), always possible to finish. *Edit* opens the last one in the level editor. The **endless run** is made the same way: a new course every run, with a flag where your record is. See [Random acts](#random-acts).
+- **A whole tileset for the levels**: NinjaCakes' Green Hill-style tileset is recognised as `zone.png`, its ground built piece by piece along the slopes, with its backdrop, palms and flowers; the **terrain editor** (sprite region editor → Zone → *Terrain…*) does the same for any other. *(No tiles are included.)*
+- **Momentum**: holding the way they go, the characters keep their speed over a jump and while rolling.
 
 ## What's new in 3.5: zone gimmicks, a zone's sheet and a fuller sprite region editor
 
