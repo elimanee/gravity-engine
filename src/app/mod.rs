@@ -275,6 +275,8 @@ pub struct App {
     debug: bool,
 
     title: Option<Title>,
+    /// The owner's cat, on the title screen and the studio's page.
+    cat: crate::ui::cat::Cat,
     last_size: (f32, f32),
     screenshot: bool,
     pub quit: bool,
@@ -321,6 +323,7 @@ impl App {
         let mut app = App {
             audio: Audio::new(s.volume),
             title: (!skip_title && s.show_title).then_some(Title::Showing),
+            cat: Default::default(),
             s,
             world,
             objects: vec![],
@@ -446,6 +449,14 @@ impl App {
         app
     }
 
+    /// The cat was clicked: it hops, says something and meows.
+    fn meow(&mut self) {
+        self.cat.meow(get_time());
+        if self.s.sfx {
+            self.audio.play_sfx(get_time(), crate::audio::sfx::Sound::Meow, self.s.sfx_volume, 0.0, 1.0);
+        }
+    }
+
     /// Keep the settings now (a record, an emerald): not in the studio.
     fn keep_settings(&mut self) {
         if !self.studio {
@@ -482,8 +493,12 @@ impl App {
 
         if let Some(Title::Showing) = self.title {
             title::draw_title(sw, sh);
+            let cat = title::cat_tile(sh);
+            self.cat.sign(cat, get_time());
             if is_key_pressed(KeyCode::Escape) || is_key_pressed(KeyCode::Q) {
                 self.quit = true;
+            } else if is_mouse_button_pressed(MouseButton::Left) && cat.contains(mouse_position().into()) {
+                self.meow();
             } else if get_char_pressed().is_some()
                 || !get_keys_pressed().is_empty()
                 || is_mouse_button_pressed(MouseButton::Left)

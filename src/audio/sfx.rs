@@ -68,6 +68,8 @@ pub enum Sound {
     Static,
     /// A low, slow laugh made of falling formant-like pulses.
     Laugh,
+    /// The owner's cat, as on their site: a square wave up and down.
+    Meow,
     /// Challenge solved.
     Win,
 }
@@ -601,6 +603,26 @@ pub fn synth(sound: Sound, pitch: f32, seed: u32) -> Vec<f32> {
             }
             out
         }
+        Sound::Meow => {
+            // The site's notes: 520 Hz up to 880 (0.12 s), down to 380
+            // (0.42 s); in quickly, out slowly.
+            let mut out = secs(0.45);
+            let dt = 1.0 / RATE as f32;
+            let mut phase = 0.0f32;
+            for (k, s) in out.iter_mut().enumerate() {
+                let t = k as f32 * dt;
+                let f = if t < 0.12 {
+                    520.0 + 360.0 * t / 0.12
+                } else {
+                    880.0 * (380.0f32 / 880.0).powf(((t - 0.12) / 0.3).min(1.0))
+                };
+                phase = (phase + f * p * dt).fract();
+                let quiet = 0.0001f32 / 0.12;
+                let env = if t < 0.03 { quiet.powf(1.0 - t / 0.03) } else { quiet.powf((t - 0.03) / 0.42) };
+                *s = if phase < 0.5 { 0.12 } else { -0.12 } * env;
+            }
+            out
+        }
         Sound::Win => {
             let mut out = secs(1.6);
             // C major arpeggio of soft bells.
@@ -621,7 +643,7 @@ pub fn synth(sound: Sound, pitch: f32, seed: u32) -> Vec<f32> {
 mod tests {
     use super::*;
 
-    const ALL: [Sound; 33] = [
+    const ALL: [Sound; 34] = [
         Sound::Hit { size: 80.0, hard: 0.2 },
         Sound::Hit { size: 20.0, hard: 1.0 },
         Sound::Shatter,
@@ -654,6 +676,7 @@ mod tests {
         Sound::Bumper,
         Sound::Static,
         Sound::Laugh,
+        Sound::Meow,
         Sound::Win,
     ];
 

@@ -33,6 +33,8 @@ struct Home {
     regions: Rect,
     sounds: Rect,
     owners: Vec<(Rect, Owner)>,
+    /// The owner's cat, under the first card.
+    cat: Rect,
     quit: Rect,
 }
 
@@ -59,7 +61,8 @@ fn home_layout() -> Home {
         })
         .collect();
     let quit = Rect::new(sw - 96.0, 18.0, 80.0, 32.0);
-    Home { top, characters, regions, sounds, owners, quit }
+    let cat = crate::ui::cat::tile(vec2(characters.x + 2.0, characters.bottom() + 14.0), 64.0);
+    Home { top, characters, regions, sounds, owners, cat, quit }
 }
 
 /// The lines at the bottom of a card.
@@ -112,6 +115,9 @@ impl App {
         }
         if button(l.quit, &mut input) {
             self.quit = true;
+        }
+        if button(l.cat, &mut input) {
+            self.meow();
         }
         self.draw_home(&l, input.mouse);
         self.page_toasts(dt);
@@ -215,6 +221,8 @@ impl App {
             k => format!("The game's {n} Sonic sounds  ·  {k} play from your files"),
         };
         about(r, &line);
+
+        self.cat.sign(l.cat, get_time());
 
         let folder = crate::config::config_dir().map(|d| d.display().to_string()).unwrap_or_default();
         // The home folder as ~.

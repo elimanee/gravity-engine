@@ -137,7 +137,14 @@ impl Help {
 
         text_bold("Controls", p.x + pad, p.y + pad + 14.0, 20.0, fade(TEXT, f));
         let hint = format!("{} v{}  ·  click anywhere to close", crate::config::APP_NAME, crate::config::APP_VERSION);
-        text(&hint, p.right() - pad - measure(&hint, 12.0), p.y + pad + 12.0, 12.0, fade(TEXT_MUTED, f));
+        let x = p.right() - pad - measure(&hint, 12.0);
+        text(&hint, x, p.y + pad + 12.0, 12.0, fade(TEXT_MUTED, f));
+        // The owner's cat, signing.
+        let by = "by TuturuFR";
+        let x = x - 24.0 - measure(by, 12.0);
+        text(by, x, p.y + pad + 12.0, 12.0, fade(TEXT_DIM, f));
+        let cat = super::cat::tile(vec2(x - 46.0, p.y + pad - 10.0), 36.0);
+        super::cat::Cat::default().draw(cat, get_time(), f);
 
         for (ci, col) in COLUMNS.iter().enumerate() {
             let x = p.x + pad + ci as f32 * (col_w + gap);

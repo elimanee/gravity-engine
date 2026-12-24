@@ -2,6 +2,7 @@
 //! consume pointer input first (top-most first) and emit `Action`s that the
 //! app applies.
 
+pub mod cat;
 pub mod challenge_bar;
 pub mod context_menu;
 pub mod cursor;

@@ -33,6 +33,8 @@ releases, its docs or its tests**, not even resized, cropped or cut.
 - The game reads them at run time from `~/.config/gravity_engine/sonic/`
   (sheets, `zone.png`, for 3D a pack's `models.dat` + `models/`, and the
   sounds in `sonic/sounds/`).
+- The one exception is the owner's own cat (their site's, tuturufr.com, and
+  their trademark): `src/ui/cat.rs` draws it from its pixels, and it ships.
 - Everything they draw has a built-in stand-in (shapes, the game's own
   drawing, generated sheets); the game must work fully without them.
 - Screenshots in `docs/screenshots/` are made **without** them (a scratch

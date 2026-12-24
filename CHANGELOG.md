@@ -7,6 +7,7 @@ described on the [releases page](https://github.com/elimanee/gravity-engine/rele
 ## [Unreleased]
 
 ### Added
+- **TuturuFR's cat**, from [tuturufr.com](https://tuturufr.com), signs both programs: on its red tile in the corner of the title screen and on the studio's first page, where it blinks, and hops, says something and meows when clicked, as on the site; beside the help's title (`F1`); and as the icon of both windows and of the web version's tab
 - The studio's **Sounds** page has a **list to choose from**: a click on what a sound plays opens every choice (automatic, the game's own, each of your files, with the other sounds that play it), each one playing as it is clicked or gone through with `↑` `↓`. WAVs or a zip of them can also be **dropped** on the page, or on the studio's first page
 - An **empty world** says how to begin: the keys for shapes, images, examples, tools, settings and help, until there is something in it
 

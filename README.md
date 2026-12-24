@@ -8,7 +8,9 @@ A 2D physics sandbox built with Rust, [macroquad](https://github.com/not-fl3/mac
 
 **[Play it in your browser](https://elimanee.github.io/gravity-engine/)**, or [download it](#download) for Linux and Windows.
 
-![Title screen](docs/screenshots/title.png)
+![Title screen: the logo and the keys to begin with, and in the corner TuturuFR's cat, white with black lines on a red tile](docs/screenshots/title.png)
+
+The cat in the corner is the one of [tuturufr.com](https://tuturufr.com), its author's site. Click it.
 
 | Sandbox | Settings drawer (Space) | Tool picker (Tab) |
 |---|---|---|
@@ -25,7 +27,7 @@ A 2D physics sandbox built with Rust, [macroquad](https://github.com/not-fl3/mac
 - **The 3D zone**: green hills to roam freely, ringed by mountains, with a loop, ramps, platforms reached by springs, rings, badniks and trees, and **things to knock over**: a stack of crates, barrels and a big ball (3D physics with rapier3d). `N` drops another, `B` blows up everything near.
 - **Your own 3D models**: the characters, badniks, rings and springs can be drawn from a model pack made for *Sonic Robo Blast 2* (MD3 models, with their animations and their colours), put in your `sonic/` folder; see [3D models](#3d-models). Without one, they are built from simple shapes, as in the pictures. *(No models from any game are included.)*
 
-![The studio's page: three cards, Characters with three made-up characters running, Sprite regions with a sheet of Sonic's pictures, one of them boxed with its centre, and Sounds with a row of bars like a sound wave; under the middle one, buttons for Sonic, Tails, Knuckles, Amy, Exe and the zone](docs/screenshots/studio.png)
+![The studio's page: three cards, Characters with three made-up characters running, Sprite regions with a sheet of Sonic's pictures, one of them boxed with its centre, and Sounds with a row of bars like a sound wave; under the middle one, buttons for Sonic, Tails, Knuckles, Amy, Exe and the zone, and under the first, TuturuFR's cat on its red tile](docs/screenshots/studio.png)
 
 - **The studio** (`gravity_studio`, beside the game): the character editor, the sprite region editor and the game's sounds are a program of their own, opened on a page to choose between them. The game's buttons for them (Library → Sonic → *Characters*, *Edit sprite regions…*) open it, and the game reads the characters, sheets and sounds again when it is closed. See [The studio](#the-studio).
 - **Sounds of your own for the Sonic game**: the jump, rings, springs, badniks, monitors, star posts, the signpost, the tally, drowning and the rest (27 sounds) can play from WAV files you provide. A rip of Sonic 1's sound effects, named by their sound test numbers (`S1_A0.wav`…), is **recognised as it is**: *Sonic sounds…* in the settings opens the studio's Sounds page, whose *Add sounds…* takes the WAVs or the zip they came in (or drop them on it), and 26 of the 27 play from it at once. The page lists them all, to listen to each and choose another file or the game's own. See [Your own sounds](#your-own-sounds). *(No sounds from any game are included.)*

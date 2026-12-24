@@ -47,6 +47,7 @@ pub fn game_conf() -> Conf {
         window_resizable: true,
         high_dpi: true,
         sample_count: 4,
+        icon: Some(ui::cat::icon()),
         ..Default::default()
     }
 }
