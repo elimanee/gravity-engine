@@ -94,7 +94,7 @@ fn spans_at(poly: &[Vec2], y: f32) -> Vec<(f32, f32)> {
         .filter_map(|i| {
             let (a, b) = (poly[i], poly[(i + 1) % n]);
             let crosses = (a.y <= y && y < b.y) || (b.y <= y && y < a.y);
-            crosses.then(|| a.x + (y - a.y) / (b.y - a.y) * (b.x - a.x))
+            crosses.then_some(a.x + (y - a.y) / (b.y - a.y) * (b.x - a.x))
         })
         .collect();
     xs.sort_by(f32::total_cmp);
