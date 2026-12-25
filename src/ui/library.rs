@@ -7,6 +7,8 @@ use super::{icons, scale, Action, Fader, Input};
 use crate::library::{acts, challenges, examples};
 use crate::physics::zones::ZoneKind;
 use crate::sonic::Character;
+use crate::three::sandbox::Scene;
+use crate::three::Place;
 use macroquad::prelude::*;
 use std::collections::BTreeMap;
 
@@ -47,6 +49,7 @@ enum Tab {
     Examples,
     Challenges,
     Mine,
+    Three,
     Sonic,
 }
 
@@ -66,6 +69,8 @@ impl Library {
             Tab::Examples => examples::ALL.len(),
             Tab::Challenges => challenges::ALL.len(),
             Tab::Mine => mine + 1,
+            // The sandbox's scenes, the zone, the run.
+            Tab::Three => Scene::ALL.len() + 2,
             // "New level", "Random act", "3D run", "3D zone", "Characters",
             // the built-in acts, then the player's levels.
             Tab::Sonic => EXTRA + acts::ALL.len() + levels,
@@ -95,9 +100,13 @@ impl Library {
         scale::to_fit(900.0, 560.0, 1.4)
     }
 
-    fn tabs(p: Rect) -> [Rect; 4] {
-        let y = p.y + 44.0;
-        [0.0, 1.0, 2.0, 3.0].map(|k| Rect::new(p.x + PAD + k * 100.0, y, 96.0, 26.0))
+    fn tabs(p: Rect) -> [Rect; 5] {
+        let mut x = p.x + PAD;
+        [76.0, 84.0, 102.0, 40.0, 58.0].map(|w| {
+            let r = Rect::new(x, p.y + 44.0, w, 26.0);
+            x += w + 5.0;
+            r
+        })
     }
 
     /// The character buttons (Sonic tab), right of the tabs: the built-in
@@ -175,6 +184,8 @@ impl Library {
             } else if tabs[2].contains(input.mouse) {
                 self.tab = Tab::Mine;
             } else if tabs[3].contains(input.mouse) {
+                self.tab = Tab::Three;
+            } else if tabs[4].contains(input.mouse) {
                 self.tab = Tab::Sonic;
             } else if let Some(k) = (0..Character::ALL.len() + 1)
                 .find(|&k| self.tab == Tab::Sonic && Self::characters(p)[k].contains(input.mouse))
@@ -201,10 +212,11 @@ impl Library {
                     Tab::Mine if i == 0 => Action::OpenEditor(None),
                     Tab::Mine if edit => Action::OpenEditor(Some(i - 1)),
                     Tab::Mine => Action::StartCustom(i - 1),
+                    Tab::Three => Action::Play3d(three_place(i)),
                     Tab::Sonic if i == 0 => Action::EditLevel(None),
                     Tab::Sonic if i == 1 => Action::RandomAct { edit },
-                    Tab::Sonic if i == 2 => Action::Play3d { zone: false },
-                    Tab::Sonic if i == 3 => Action::Play3d { zone: true },
+                    Tab::Sonic if i == 2 => Action::Play3d(Place::Run),
+                    Tab::Sonic if i == 3 => Action::Play3d(Place::Zone),
                     Tab::Sonic if i == 4 => Action::EditCharacters,
                     Tab::Sonic if i < acts::ALL.len() + EXTRA => Action::OpenAct(i - EXTRA),
                     Tab::Sonic if edit => Action::EditLevel(Some(i - EXTRA - acts::ALL.len())),
@@ -260,6 +272,7 @@ impl Library {
             ("Examples", Tab::Examples),
             ("Challenges", Tab::Challenges),
             ("My challenges", Tab::Mine),
+            ("3D", Tab::Three),
             ("Sonic", Tab::Sonic),
         ];
         for (i, (label, tab)) in tab_list.into_iter().enumerate() {
@@ -321,6 +334,22 @@ impl Library {
                         text(line, r.x + 12.0, r.y + 46.0 + k as f32 * 14.0, 11.0, fade(TEXT_MUTED, f));
                     }
                 }
+                Tab::Three => {
+                    let place = three_place(i);
+                    let (title, about) = match place {
+                        Place::Sandbox(scene) => (scene.name(), scene.about().to_string()),
+                        Place::Zone => ("3D zone", "Hills to roam as a character, or to fly over".to_string()),
+                        Place::Run => ("3D run", run_about(data.best_3d)),
+                    };
+                    let c = if matches!(place, Place::Sandbox(_)) { ACCENT_HI } else { SUCCESS };
+                    cube(vec2(r.x + 22.0, r.y + 22.0), 9.0, fade(c, f));
+                    text_bold(title, r.x + 38.0, r.y + 26.0, 14.0, fade(TEXT, f));
+                    for (k, line) in wrap(&about, r.w - 24.0, 11.0).iter().take(3).enumerate() {
+                        text(line, r.x + 12.0, r.y + 46.0 + k as f32 * 14.0, 11.0, fade(TEXT_MUTED, f));
+                    }
+                    let label = if matches!(place, Place::Sandbox(_)) { "Open" } else { "Play" };
+                    text(label, r.x + r.w - 44.0, r.y + 26.0, 11.0, fade(if hov { ACCENT_HI } else { TEXT_DIM }, f));
+                }
                 Tab::Sonic if i == 0 => {
                     icons::zone_kind(ZoneKind::Goal, vec2(r.x + 22.0, r.y + 22.0), 18.0, fade(ACCENT_HI, f), t);
                     text_bold("New level", r.x + 38.0, r.y + 26.0, 14.0, fade(TEXT, f));
@@ -346,14 +375,9 @@ impl Library {
                 Tab::Sonic if i == 2 || i == 3 => {
                     icons::zone_kind(ZoneKind::Goal, vec2(r.x + 22.0, r.y + 22.0), 18.0, fade(ACCENT_HI, f), t);
                     let (title, about) = if i == 2 {
-                        let about = if data.best_3d >= 20.0 {
-                            format!("Endless, a new road every run · record {} m", data.best_3d as u32)
-                        } else {
-                            "Endless, a new road every run: loops, ramps, springs, badniks".to_string()
-                        };
-                        ("3D run", about)
+                        ("3D run", run_about(data.best_3d))
                     } else {
-                        ("3D zone", "Hills to roam freely · N drops things, B blows them up".to_string())
+                        ("3D zone", "Hills to roam freely · N drops things, B blows them up · O: fly".to_string())
                     };
                     text_bold(title, r.x + 38.0, r.y + 26.0, 14.0, fade(TEXT, f));
                     for (k, line) in wrap(&about, r.w - 24.0, 11.0).iter().take(2).enumerate() {
@@ -414,6 +438,33 @@ impl Library {
                 }
             }
         }
+    }
+}
+
+/// What the 3D tab's cards open, in order.
+fn three_place(i: usize) -> Place {
+    match Scene::ALL.get(i) {
+        Some(&scene) => Place::Sandbox(scene),
+        None if i == Scene::ALL.len() => Place::Zone,
+        None => Place::Run,
+    }
+}
+
+fn run_about(best: f32) -> String {
+    if best >= 20.0 {
+        format!("Endless, a new road every run · record {} m", best as u32)
+    } else {
+        "Endless, a new road every run: loops, ramps, springs, badniks".to_string()
+    }
+}
+
+/// A small cube seen from a corner.
+fn cube(c: Vec2, r: f32, k: Color) {
+    let p = |a: f32| c + vec2(a.to_radians().cos(), a.to_radians().sin()) * r;
+    for (a, shade) in [(-90.0f32, 1.0f32), (30.0, 0.55), (150.0, 0.75)] {
+        let c4 = Color::new(k.r * shade, k.g * shade, k.b * shade, k.a);
+        draw_triangle(c, p(a - 60.0), p(a), c4);
+        draw_triangle(c, p(a), p(a + 60.0), c4);
     }
 }
 

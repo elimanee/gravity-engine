@@ -4,7 +4,8 @@
 //! gaps, loops (coming out to the side), springs up to a higher road, dash
 //! panels, lines of rings and badniks.
 
-use super::gfx::{cylinder, sphere, Shape};
+use super::gfx::Shape;
+use super::scenery::{flower, sunflower, tuft, Dice};
 use super::world::{Badnik, BadnikKind, Maker, Panel, Skin, Spring, Stretch};
 use super::zone::loop_shape;
 use macroquad::prelude::*;
@@ -150,6 +151,7 @@ impl Course {
             sides.tri(i[0], i[1], i[2]);
             sides.tri(i[0], i[2], i[3]);
         }
+        st.decor.push((Self::fringe(frames), Skin::Plain));
         st.ground.push((top, Skin::Grass));
         st.ground.push((sides, Skin::Soil));
     }
@@ -186,25 +188,59 @@ impl Course {
         }
     }
 
+    /// Grass, flowers and sunflowers along the road's edges.
     fn decor(&mut self, st: &mut Stretch, frames: &[(Frame, f32)]) {
-        // Sunflowers and totems along the edges, now and then.
+        let mut dice = Dice(self.rng);
+        let mut small = Shape::default();
+        let mut tall = Shape::default();
         for (k, (f, _)) in frames.iter().enumerate() {
-            if k % 7 != 3 || self.next_f() < 0.5 {
-                continue;
+            let along = |d: &mut Dice| f.forward() * d.between(-1.0, 1.0);
+            for side in [-1.0f32, 1.0] {
+                for _ in 0..2 {
+                    let out = WIDTH / 2.0 - 0.15 - dice.roll().powi(2) * 2.2;
+                    let at = f.pos + f.right() * side * out + along(&mut dice);
+                    if dice.roll() < 0.82 {
+                        let size = dice.between(0.3, 0.6);
+                        tuft(&mut small, at, f.up(), size, &mut dice);
+                    } else {
+                        flower(&mut small, at, f.up(), &mut dice);
+                    }
+                }
             }
-            let side = if self.next_f() < 0.5 { -1.0 } else { 1.0 };
-            let at = f.pos + f.right() * side * (WIDTH / 2.0 - 0.6);
-            let mut s = cylinder(at, 0.0, 1.6, 0.06, 0.06, 6, Color::new(0.2, 0.55, 0.2, 1.0));
-            s.append(
-                &sphere(at + Vec3::Y * 1.7, vec3(0.45, 0.45, 0.12), 5, 10, Color::new(1.0, 0.82, 0.1, 1.0)),
-                Mat4::IDENTITY,
-            );
-            s.append(
-                &sphere(at + Vec3::Y * 1.7, vec3(0.2, 0.2, 0.16), 4, 8, Color::new(0.55, 0.3, 0.1, 1.0)),
-                Mat4::IDENTITY,
-            );
-            st.decor.push((s, Skin::Plain));
+            if k % 7 == 3 && dice.roll() < 0.6 {
+                let side = if dice.roll() < 0.5 { -1.0 } else { 1.0 };
+                sunflower(&mut tall, f.pos + f.right() * side * (WIDTH / 2.0 - 0.6), -f.flat_forward());
+            }
         }
+        st.decor.push((small, Skin::Tuft));
+        if !tall.tris.is_empty() {
+            st.decor.push((tall, Skin::Plain));
+        }
+        self.rng = dice.0;
+    }
+
+    /// The grass hanging over the edges of the road, in points.
+    fn fringe(frames: &[(Frame, f32)]) -> Shape {
+        let mut s = Shape::default();
+        let (light, dark) = (Color::new(0.36, 0.7, 0.22, 1.0), Color::new(0.2, 0.48, 0.14, 1.0));
+        for w in frames.windows(2) {
+            for side in [-1.0f32, 1.0] {
+                let edge = |f: &Frame| f.pos + f.right() * side * (WIDTH / 2.0 + 0.04) + f.up() * 0.02;
+                let (a, b) = (edge(&w[0].0), edge(&w[1].0));
+                let out = w[0].0.right() * side;
+                for k in 0..3 {
+                    let (t0, t1) = (k as f32 / 3.0, (k + 1) as f32 / 3.0);
+                    let long = if (k + (w[0].1 as i32 / 2)) % 2 == 0 { 0.85 } else { 0.55 };
+                    let i = [
+                        s.vertex(a.lerp(b, t0), out, Vec2::ZERO, light),
+                        s.vertex(a.lerp(b, t1), out, Vec2::ZERO, light),
+                        s.vertex(a.lerp(b, (t0 + t1) / 2.0) - Vec3::Y * long, out, Vec2::ZERO, dark),
+                    ];
+                    s.tri(i[0], i[1], i[2]);
+                }
+            }
+        }
+        s
     }
 
     fn feature(&mut self, st: &mut Stretch, f: Feature) {
@@ -253,6 +289,7 @@ impl Course {
                 self.at.pos.y = lip.pos.y - self.range(1.0, 3.0);
                 let land = self.go(st, 36.0, 0.0, 0.0, Some(0.0));
                 Self::road(st, &land);
+                self.decor(st, &land);
                 self.ease = GENTLE;
             }
             Feature::Loop => {
@@ -287,6 +324,7 @@ impl Course {
                 st.path.push((self.at.pos, self.along));
                 let out = self.go(st, 24.0, 0.0, 0.0, Some(0.0));
                 Self::road(st, &out);
+                self.decor(st, &out);
                 self.ease = GENTLE;
             }
             Feature::StepUp => {
@@ -337,6 +375,7 @@ impl Course {
                 Self::road(st, &fr);
                 Self::rings(st, &fr[4..], -2.5);
                 Self::rings(st, &fr[4..], 2.5);
+                self.decor(st, &fr);
             }
             Feature::Badniks => {
                 let rate = self.range(-0.02, 0.02);

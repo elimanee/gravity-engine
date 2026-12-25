@@ -76,7 +76,7 @@ DISPLAY=:99 import -window root shot.png
 ```
 
 Shortcuts: `--no-title`, `--act=N` (1–7), `--special-stage=N`,
-`--3d=run` / `--3d=zone`, `--benchmark`, `--verify-challenges`; the studio:
+`--3d=run` / `--3d=zone` / `--3d=sandbox[:1-5]`, `--benchmark`, `--verify-challenges`; the studio:
 `target/debug/gravity_studio --characters` or
 `--sprite-regions[=sonic|tails|…|zone|custom:NAME]` or `--sounds` (the
 game's same options open the studio). The settings file is
@@ -125,9 +125,13 @@ player sees, not the code.
   (every gap crossable, nothing dangerous where the character lands).
 - `src/three/` — the 3D mode: `player.rs` (the same guide physics on any
   surface, `K` = 0.04 m per guide px), `phys.rs` (rapier3d), `world.rs`
-  (the game: rings, springs, panels, badniks, camera, HUD), `course.rs`
-  (the endless road), `zone.rs`, `gfx.rs` (lit shader, meshes cut to fit
-  macroquad's 10 000-vertex draw calls), `md3.rs` + `models.rs` (SRB2 model
+  (the game: rings, springs, panels, badniks, camera, drawing), `hud.rs`,
+  `course.rs` (the endless road), `zone.rs`, `sandbox.rs` (its scenes and
+  the things to put down; no character unless `O`), `hands.rs` (the free
+  camera, the mouse that grabs), `scenery.rs`, `fx.rs` (dust, sparks),
+  `gfx.rs` (lit shader, the sun's shadow map, meshes cut to fit
+  macroquad's 10 000-vertex draw calls; `H` twice keeps shadows on where
+  they are too slow, as for screenshots under Xvfb), `md3.rs` + `models.rs` (SRB2 model
   packs, coloured through their `_blend` maps), `figure.rs` (the built-in
   shapes).
 - `src/physics/`, `src/ui/`, `src/audio/` — the sandbox's physics, the

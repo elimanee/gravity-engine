@@ -363,7 +363,6 @@ impl Runner {
     }
 
     /// Where his feet are.
-    #[cfg(test)]
     pub fn feet(&self) -> Vec3 {
         self.pos - self.up * self.half()
     }

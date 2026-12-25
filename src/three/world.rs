@@ -4,10 +4,13 @@
 //! him; and the picture.
 
 use super::figure::{Figure, Pose, Props};
+use super::fx::{self, Fx, Look, Quads};
 use super::gfx::{checker, draw_at, draw_sky, Gfx, Shape, Sky};
+use super::hands::{Free, Held, Pointed};
 use super::models::Pack;
-use super::phys::{Phys, Solid};
+use super::phys::Phys;
 use super::player::{Controls, Event as Move, Runner, K, TOP};
+use super::sandbox::Stuff;
 use crate::sonic::Character;
 use macroquad::prelude::*;
 use rapier3d::prelude::{ColliderHandle, RigidBodyHandle};
@@ -17,7 +20,11 @@ use rapier3d::prelude::{ColliderHandle, RigidBodyHandle};
 pub enum Skin {
     Grass,
     Soil,
+    /// The sandbox's floor.
+    Tile,
     Plain,
+    /// Small things that grow on it: only drawn close by, casting no shadow.
+    Tuft,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -134,6 +141,16 @@ impl Loop {
     }
 }
 
+/// Something to put in a world: what, where its middle is, how it is
+/// turned (about y, radians) and how much bigger than usual.
+#[derive(Clone, Copy, Debug)]
+pub struct Put {
+    pub stuff: Stuff,
+    pub at: Vec3,
+    pub turn: f32,
+    pub size: f32,
+}
+
 /// What a generator makes for a stretch of world.
 #[derive(Default)]
 pub struct Stretch {
@@ -146,7 +163,7 @@ pub struct Stretch {
     pub panels: Vec<Panel>,
     pub badniks: Vec<Badnik>,
     pub loops: Vec<Loop>,
-    pub things: Vec<(Solid, Vec3)>,
+    pub things: Vec<Put>,
     /// Points along the way (the run) with how far along they are.
     pub path: Vec<(Vec3, f32)>,
 }
@@ -165,9 +182,14 @@ struct Piece {
     path: Vec<(Vec3, f32)>,
 }
 
-struct Thing {
-    body: RigidBodyHandle,
-    solid: Solid,
+pub(super) struct Thing {
+    pub body: RigidBodyHandle,
+    pub stuff: Stuff,
+    pub size: f32,
+    /// Which of its colours it has.
+    pub hue: u32,
+    /// How it went a step ago (a sudden change is a knock).
+    pub last: Vec3,
 }
 
 /// Rings knocked out of him: they bounce about, then fade.
@@ -194,15 +216,26 @@ pub enum Noise {
     Shot,
     /// A milestone of the run passed.
     Mark,
+    /// The cat block.
+    Meow,
+    /// Things hitting each other: how loud, how big, how hard they ring.
+    Knock {
+        volume: f32,
+        size: f32,
+        hard: f32,
+    },
 }
 
 /// The camera that chases him.
-struct Chase {
+pub(super) struct Chase {
     yaw: f32,
+    /// How far up it looks down from (radians), and from how far; and as
+    /// the player set them.
     pitch: f32,
     dist: f32,
+    set: (f32, f32),
     at: Vec3,
-    eye: Vec3,
+    pub eye: Vec3,
     /// Frames since the player turned it.
     manual: u32,
     /// Round a loop it stands off to the side, to see him all the way
@@ -212,12 +245,33 @@ struct Chase {
     /// The view widens with speed (degrees).
     fov: f32,
     /// Where it looks (where it follows from, but for a fall: him).
-    look: Vec3,
+    pub look: Vec3,
 }
 
 impl Chase {
+    fn new(at: Vec3, facing: Vec3) -> Chase {
+        Chase {
+            yaw: facing.z.atan2(facing.x),
+            pitch: 0.32,
+            dist: 7.0,
+            set: (0.32, 7.0),
+            at,
+            eye: at - facing * 7.0 + Vec3::Y * 2.5,
+            manual: 0,
+            aside: 0.0,
+            aside_eye: at,
+            fov: 58.0,
+            look: at,
+        }
+    }
+
     fn forward(&self) -> Vec3 {
         vec3(self.yaw.cos(), 0.0, self.yaw.sin())
+    }
+
+    /// Behind someone at `at`, coming from `eye`.
+    pub fn reset(&mut self, at: Vec3, yaw: f32, eye: Vec3) {
+        *self = Chase { eye, set: self.set, manual: 60, ..Chase::new(at, vec3(yaw.cos(), 0.0, yaw.sin())) };
     }
 }
 
@@ -232,10 +286,78 @@ pub struct Input {
     pub action_pressed: bool,
     /// Turn the camera (−1‥1, to the right).
     pub turn: f32,
+    /// Look about: right and up (radians this frame).
+    pub look: Vec2,
+    /// Closer (the wheel's notches).
+    pub zoom: f32,
     pub spawn: bool,
     pub blast: bool,
     pub again: bool,
     pub pause: bool,
+    /// The free camera: up (or down), and faster.
+    pub rise: f32,
+    pub fast: bool,
+    /// The pointer (−1‥1 both ways, y up), holding, and taking hold.
+    pub pointer: Option<Vec2>,
+    pub grab: bool,
+    pub grab_pressed: bool,
+    /// Choose what to put down (its place in the row), and bigger or smaller.
+    pub choose: Option<usize>,
+    pub grow: f32,
+    pub remove: bool,
+    pub fire: bool,
+    /// The character comes or goes; time stops or goes on; other gravity.
+    pub join: bool,
+    pub freeze: bool,
+    pub gravity: bool,
+}
+
+impl Input {
+    /// What was only pressed or moved this frame, let go of: what a second
+    /// step in the same frame gets.
+    fn held_on(self) -> Input {
+        Input {
+            jump_pressed: false,
+            action_pressed: false,
+            look: Vec2::ZERO,
+            zoom: 0.0,
+            spawn: false,
+            blast: false,
+            again: false,
+            pause: false,
+            grab_pressed: false,
+            choose: None,
+            grow: 0.0,
+            remove: false,
+            fire: false,
+            join: false,
+            freeze: false,
+            gravity: false,
+            ..self
+        }
+    }
+
+    /// Presses and moves from a frame too short for a step, kept for the
+    /// next one.
+    fn and_before(self, b: Input) -> Input {
+        Input {
+            jump_pressed: self.jump_pressed || b.jump_pressed,
+            action_pressed: self.action_pressed || b.action_pressed,
+            look: self.look + b.look,
+            zoom: self.zoom + b.zoom,
+            spawn: self.spawn || b.spawn,
+            blast: self.blast || b.blast,
+            grab_pressed: self.grab_pressed || b.grab_pressed,
+            choose: self.choose.or(b.choose),
+            grow: self.grow + b.grow,
+            remove: self.remove || b.remove,
+            fire: self.fire || b.fire,
+            join: self.join != b.join,
+            freeze: self.freeze != b.freeze,
+            gravity: self.gravity || b.gravity,
+            ..self
+        }
+    }
 }
 
 pub trait Maker {
@@ -245,6 +367,18 @@ pub trait Maker {
     fn start(&self) -> (Vec3, Vec3);
     /// Endless: more is made as he goes.
     fn endless(&self) -> bool;
+    /// The sandbox: things to play with, and nobody there at first.
+    fn sandbox(&self) -> bool {
+        false
+    }
+    fn sky(&self) -> Sky {
+        Sky::DAY
+    }
+    /// Where the free camera starts, and what it looks at.
+    fn view(&self) -> (Vec3, Vec3) {
+        let (at, facing) = self.start();
+        (at - facing * 9.0 + Vec3::Y * 5.0, at + facing * 6.0)
+    }
 }
 
 pub struct World3 {
@@ -258,16 +392,15 @@ pub struct World3 {
     panels: Vec<(Panel, u32)>,
     badniks: Vec<(Badnik, u32)>,
     loops: Vec<(Loop, u32)>,
-    things: Vec<Thing>,
+    pub(super) things: Vec<Thing>,
     spilled: Vec<Spilled>,
-    pops: Vec<(Vec3, u32)>,
-    blasts: Vec<(Vec3, u32)>,
+    pub(super) fx: Fx,
     /// What he threw: where, its velocity (m/s), its age (frames).
     thrown: Vec<(Vec3, Vec3, u32)>,
     /// Where he went into the sea, and how long ago (frames).
-    splash: Option<(Vec3, u32)>,
-    guide: Option<(usize, f32)>,
-    cam: Chase,
+    pub(super) splash: Option<(Vec3, u32)>,
+    pub(super) guide: Option<(usize, f32)>,
+    pub(super) cam: Chase,
     pub sky: Sky,
     pub ring_count: u32,
     pub score: u32,
@@ -275,19 +408,41 @@ pub struct World3 {
     pub distance: f32,
     pub best: f32,
     pub over: bool,
-    invincible: u32,
-    frames: u64,
+    pub(super) invincible: u32,
+    pub(super) frames: u64,
     pose: Pose,
     draw_up: Vec3,
     pub start: (Vec3, Vec3),
     pub noises: Vec<Noise>,
     acc: f32,
+    /// What was pressed since the last step.
+    waiting: Input,
     /// The sea far below the run (its height follows the road's).
     sea: f32,
     pub paused: bool,
     /// The run's last milestone passed (m) and for how many frames it has
     /// been shown.
-    milestone: (u32, u32),
+    pub(super) milestone: (u32, u32),
+    /// Whether the character is there; without him, the free camera.
+    pub him: bool,
+    pub sandbox: bool,
+    pub(super) free: Free,
+    /// How the world was last seen (projection × view).
+    pub(super) view: Mat4,
+    /// What the pointer holds and is on; what it puts down, how big.
+    pub(super) held: Option<Held>,
+    pub(super) pointed: Option<Pointed>,
+    pub chosen: Stuff,
+    pub(super) size: f32,
+    pub(super) hues: u32,
+    /// Time standing still (the camera and the hands do not).
+    pub frozen: bool,
+    /// Its name, to show (the sandbox's scene).
+    pub title: &'static str,
+    /// Which gravity (its place in [`super::hands::GRAVITY`]).
+    pub(super) gravity: usize,
+    /// How fast he fell (guide px a frame), for the dust when he lands.
+    fell: f32,
 }
 
 /// Looks: the figures and props, and the ground's textures.
@@ -299,6 +454,9 @@ pub struct Looks {
     pub pack: Pack,
     grass: Texture2D,
     soil: Texture2D,
+    tile: Texture2D,
+    /// The soft disc and the star the effects are drawn with.
+    soft: Texture2D,
 }
 
 impl Looks {
@@ -308,8 +466,10 @@ impl Looks {
             figure: Figure::new(character),
             props: Props::new(),
             pack: super::models::load(character),
-            grass: checker(Color::new(0.36, 0.72, 0.25, 1.0), Color::new(0.3, 0.62, 0.2, 1.0), 2, 64),
-            soil: checker(Color::new(0.78, 0.46, 0.2, 1.0), Color::new(0.55, 0.3, 0.12, 1.0), 2, 64),
+            grass: checker(Color::new(0.4, 0.74, 0.24, 1.0), Color::new(0.33, 0.65, 0.2, 1.0), 256, true, 0.06),
+            soil: checker(Color::new(0.8, 0.5, 0.25, 1.0), Color::new(0.6, 0.35, 0.16, 1.0), 256, false, 0.16),
+            tile: checker(Color::new(0.8, 0.78, 0.9, 1.0), Color::new(0.68, 0.65, 0.82, 1.0), 256, false, 0.22),
+            soft: fx::pictures(),
         })
     }
 
@@ -317,7 +477,8 @@ impl Looks {
         match s {
             Skin::Grass => self.grass.clone(),
             Skin::Soil => self.soil.clone(),
-            Skin::Plain => self.gfx.white.clone(),
+            Skin::Tile => self.tile.clone(),
+            Skin::Plain | Skin::Tuft => self.gfx.white.clone(),
         }
     }
 }
@@ -334,14 +495,20 @@ const AHEAD: f32 = 260.0;
 const BEHIND: f32 = 60.0;
 /// The run's milestones (m).
 const MILESTONE: u32 = 500;
-/// The square the clouds are scattered over (m).
-const CLOUDS: f32 = 700.0;
+/// The square the clouds are scattered over (m), and the islands.
+const CLOUDS: f32 = 900.0;
+const ISLANDS: f32 = 1500.0;
+/// How far off tufts of grass are drawn (m).
+const TUFTS: f32 = 70.0;
+/// What there is in a second of the guide's speeds, in metres.
+const METRES: f32 = K * 60.0;
 
 impl World3 {
     pub fn new(maker: Box<dyn Maker>, character: Character, best: f32) -> World3 {
         let start = maker.start();
         let runner = Runner::new(character, start.0, start.1);
-        let yaw = start.1.z.atan2(start.1.x);
+        let (eye, towards) = maker.view();
+        let (sandbox, sky) = (maker.sandbox(), maker.sky());
         let mut w = World3 {
             phys: Phys::new(),
             runner,
@@ -355,24 +522,12 @@ impl World3 {
             loops: vec![],
             things: vec![],
             spilled: vec![],
-            pops: vec![],
-            blasts: vec![],
+            fx: Fx::default(),
             thrown: vec![],
             splash: None,
             guide: None,
-            cam: Chase {
-                yaw,
-                pitch: 0.32,
-                dist: 7.0,
-                at: start.0,
-                eye: start.0 - start.1 * 7.0 + Vec3::Y * 2.5,
-                manual: 0,
-                aside: 0.0,
-                aside_eye: start.0,
-                fov: 58.0,
-                look: start.0,
-            },
-            sky: Sky::DAY,
+            cam: Chase::new(start.0, start.1),
+            sky,
             ring_count: 0,
             score: 0,
             distance: 0.0,
@@ -385,13 +540,32 @@ impl World3 {
             start,
             noises: vec![],
             acc: 0.0,
-            sea: start.0.y - 35.0,
+            waiting: Input::default(),
+            sea: start.0.y - if sandbox { 9.0 } else { 35.0 },
             paused: false,
             milestone: (0, u32::MAX),
+            him: !sandbox,
+            sandbox,
+            free: Free::new(eye, towards),
+            view: Mat4::IDENTITY,
+            held: None,
+            pointed: None,
+            chosen: Stuff::Crate,
+            size: 1.0,
+            hues: 0,
+            frozen: false,
+            gravity: 0,
+            title: "",
+            fell: 0.0,
         };
         w.fill();
         w.phys.refresh();
+        w.noises.clear();
         w
+    }
+
+    pub(super) fn endless(&self) -> bool {
+        self.maker.endless()
     }
 
     /// Make stretches until there is enough ahead.
@@ -426,9 +600,8 @@ impl World3 {
         self.panels.extend(s.panels.iter().map(|r| (*r, id)));
         self.badniks.extend(s.badniks.iter().map(|r| (*r, id)));
         self.loops.extend(s.loops.iter().map(|r| (*r, id)));
-        for (solid, at) in s.things {
-            let body = self.phys.add_body(solid, at, Vec3::ZERO, 0.6);
-            self.things.push(Thing { body, solid });
+        for p in s.things {
+            self.put(p.stuff, p.at, p.turn, p.size, Vec3::ZERO);
         }
         self.pieces.push(Piece { id, meshes, bounds, dressed: false, colliders, path: s.path });
     }
@@ -450,15 +623,18 @@ impl World3 {
             }
             self.loops.retain(|r| r.1 != id);
         }
-        // Things that fell out of the world.
-        let low = self.runner.pos.y - 120.0;
-        let gone: Vec<RigidBodyHandle> = self
-            .things
-            .iter()
-            .filter(|t| self.phys.pose(t.body).is_none_or(|(p, _)| p.y < low))
-            .map(|t| t.body)
-            .collect();
+    }
+
+    /// Things that fell out of the world, or drifted out of it, go.
+    fn clear_fallen(&mut self) {
+        let centre = if self.endless() { self.runner.pos } else { self.start.0 };
+        let low = if self.sandbox { self.sea - 2.0 } else { centre.y - 120.0 };
+        let gone = |t: &Thing| self.phys.pose(t.body).is_none_or(|(p, _)| p.y < low || p.y > centre.y + 400.0);
+        let gone: Vec<RigidBodyHandle> = self.things.iter().filter(|t| gone(t)).map(|t| t.body).collect();
         for b in gone {
+            if let Some((p, _)) = self.phys.pose(b).filter(|(p, _)| self.sandbox && p.y < low) {
+                self.fx.splash(vec3(p.x, self.sea, p.z));
+            }
             self.phys.remove_body(b);
             self.things.retain(|t| t.body != b);
         }
@@ -549,33 +725,75 @@ impl World3 {
         if self.paused {
             return;
         }
+        // A frame shorter than a step (a fast screen) may get none: what
+        // was pressed then waits for the next one.
+        let mut input = Input { pause: false, ..input.and_before(self.waiting) };
         self.acc = (self.acc + dt).min(4.0 / 60.0);
-        let mut first = true;
         while self.acc >= 1.0 / 60.0 - 1e-4 {
             self.acc -= 1.0 / 60.0;
-            let mut i = input;
-            if !first {
-                i.jump_pressed = false;
-                i.action_pressed = false;
-                i.spawn = false;
-                i.blast = false;
-                i.again = false;
-            }
-            i.pause = false;
-            first = false;
-            self.step(i);
+            self.step(input);
+            input = input.held_on();
         }
+        self.waiting = input;
     }
 
     pub fn step(&mut self, input: Input) {
         self.frames += 1;
+        self.fx.step(1.0 / 60.0);
         if self.over {
-            self.camera(input.turn);
             if let Some((_, t)) = &mut self.splash {
                 *t += 1;
             }
+            self.look_back(input);
             return;
         }
+        if input.join {
+            self.join_or_leave();
+        }
+        if input.gravity {
+            self.gravity = (self.gravity + 1) % super::hands::GRAVITY.len();
+            self.phys.set_gravity(super::hands::GRAVITY[self.gravity].1);
+        }
+        if input.freeze && !self.him {
+            self.frozen = !self.frozen;
+        }
+        self.frozen &= !self.him;
+        self.handle(input);
+        if self.him {
+            self.play(input);
+        } else {
+            self.fly(input);
+        }
+        if input.blast {
+            // Under him; without him, where the pointer is.
+            let at = match self.pointed {
+                Some(p) if !self.him => p.at + p.normal * 0.3,
+                _ if self.him => self.runner.pos,
+                _ => {
+                    let (from, ahead) = (self.free.at, self.free.ahead());
+                    self.phys.ray(from, ahead, 60.0).map_or(from + ahead * 12.0, |h| h.point)
+                }
+            };
+            self.phys.blast(at, 8.0, 16.0);
+            self.fx.burst(at, 2.6);
+            self.noises.push(Noise::Boom);
+        }
+        if self.frozen {
+            self.phys.settle();
+        } else {
+            self.phys.step();
+            self.knocks();
+        }
+        if self.him {
+            self.meet(input);
+        }
+        self.clear_fallen();
+        self.phys.refresh();
+    }
+
+    /// His part of a step, before things move: he runs, jumps, does his
+    /// moves.
+    fn play(&mut self, input: Input) {
         // The stick, turned by the camera.
         let f = self.cam.forward();
         let right = vec3(-f.z, 0.0, f.x);
@@ -606,41 +824,45 @@ impl World3 {
                     self.noises.push(Noise::Thud);
                     let at = self.runner.pos;
                     self.phys.blast(at, 3.0, 5.0);
-                    self.pops.push((at - Vec3::Y * 0.5, 4));
+                    self.fx.dust(at - Vec3::Y * 0.6, Vec3::ZERO, 16, 1.6);
                 }
                 Move::Shoot { from, dir, speed } => {
                     self.thrown.push((from, dir * speed * K * 60.0, 0));
                     self.noises.push(Noise::Shot);
                 }
-                Move::Land => {}
+                Move::Land => {
+                    // The harder he lands, the more dust.
+                    let n = ((self.fell - 3.0) * 1.2).clamp(0.0, 14.0) as usize;
+                    self.fx.dust(self.runner.feet(), self.runner.vel * METRES * 0.25, n, 0.9);
+                }
                 Move::Bounce => {
                     self.noises.push(Noise::Spring);
-                    self.pops.push((self.runner.pos - Vec3::Y * 0.4, 8));
+                    self.fx.glints(self.runner.pos - Vec3::Y * 0.4, 8, 4.0, Color::new(0.6, 0.9, 1.0, 1.0));
                 }
                 Move::InstaShield => {
                     self.noises.push(Noise::Dash);
-                    self.pops.push((self.runner.pos, 6));
+                    self.fx.glints(self.runner.pos, 10, 6.0, Color::new(0.8, 0.95, 1.0, 1.0));
                 }
                 Move::Boost => self.noises.push(Noise::Dash),
                 Move::WallJump => self.noises.push(Noise::Jump),
                 Move::Push { body, impulse, at } => self.phys.push(body, impulse, at),
             }
         }
+        self.fell = -self.runner.vel.y.min(0.0);
         self.guide_loops();
-        self.phys.step();
+        self.kick_up();
+        if input.spawn {
+            self.spawn_thing();
+        }
+    }
+
+    /// The rest of it, once things have moved: what he touches, what comes
+    /// at him, whether he fell, and the camera after him.
+    fn meet(&mut self, input: Input) {
         self.touch();
         self.thrown_move();
         self.badniks_move();
         self.spill_move();
-        if input.spawn {
-            self.spawn_thing();
-        }
-        if input.blast {
-            let at = self.runner.pos;
-            self.phys.blast(at, 8.0, 14.0);
-            self.blasts.push((at, 0));
-            self.noises.push(Noise::Boom);
-        }
         self.invincible = self.invincible.saturating_sub(1);
         if let Some((_, d)) = self.along(self.runner.pos) {
             if self.maker.endless() {
@@ -657,12 +879,13 @@ impl World3 {
             }
         }
         self.milestone.1 = self.milestone.1.saturating_add(1);
-        self.phys.refresh();
         // Fell: below everything near, or into the sea under the run.
         let floor = self.along(self.runner.pos).map_or(-60.0, |p| p.0.y - 40.0);
         let sea = self.maker.endless() && self.runner.pos.y < self.sea + 0.5;
         if sea {
-            self.splash = Some((vec3(self.runner.pos.x, self.sea, self.runner.pos.z), 0));
+            let at = vec3(self.runner.pos.x, self.sea, self.runner.pos.z);
+            self.splash = Some((at, 0));
+            self.fx.splash(at);
         }
         if sea || self.runner.pos.y < floor.min(-60.0).max(floor) {
             self.die();
@@ -671,15 +894,43 @@ impl World3 {
             self.sea += (p.y - 35.0 - self.sea) * 0.01;
         }
         self.animate();
-        self.camera(input.turn);
-        self.pops.retain_mut(|p| {
-            p.1 += 1;
-            p.1 < 24
-        });
-        self.blasts.retain_mut(|p| {
-            p.1 += 1;
-            p.1 < 30
-        });
+        self.camera(input);
+    }
+
+    /// The dust, sparks and wind his running raises.
+    fn kick_up(&mut self) {
+        let r = &self.runner;
+        let (feet, speed, t) = (r.feet(), r.speed(), self.frames);
+        let (vel, facing) = (r.vel * METRES, r.facing);
+        if r.grounded {
+            if let Some(rev) = r.spindash {
+                if t.is_multiple_of(2) {
+                    self.fx.dust(feet - facing * 0.4, -facing * (4.0 + rev), 1, 0.9);
+                }
+            } else if r.peeling.is_some() || r.skidding {
+                let way = if r.skidding { vel * 0.4 } else { -facing * 5.0 };
+                if t.is_multiple_of(2) {
+                    self.fx.dust(feet, way, 1, 0.8);
+                }
+            } else if speed > 4.5 && t.is_multiple_of(if speed > 9.0 { 3 } else { 6 }) {
+                self.fx.dust(feet - facing * 0.3, vel * 0.12, 1, 0.45);
+            }
+        }
+        if self.runner.boosting {
+            let c = Color::new(0.45, 0.8, 1.0, 0.8);
+            let at = self.runner.pos - vel.normalize_or(facing) * 0.6;
+            self.fx.add(fx::Bit {
+                at,
+                lasts: 0.3,
+                size: (1.3, 0.2),
+                colour: (c, Color { a: 0.0, ..c }),
+                ..Default::default()
+            });
+        }
+        // Wind, from the top speed on.
+        if speed > 9.0 && t.is_multiple_of(if speed > 12.5 { 1 } else { 2 }) && self.guide.is_none() {
+            self.fx.wind(self.runner.pos, vel);
+        }
     }
 
     fn die(&mut self) {
@@ -731,9 +982,16 @@ impl World3 {
                 }
             }
         }
-        let before = self.rings.len();
-        self.rings.retain(|r| (r.0 - p).length() > RING_REACH);
-        let got = (before - self.rings.len()) as u32;
+        let mut got = 0;
+        let fx = &mut self.fx;
+        self.rings.retain(|(r, _)| {
+            let far = (*r - p).length() > RING_REACH;
+            if !far {
+                got += 1;
+                fx.glints(*r, 6, 3.0, Color::new(1.0, 0.92, 0.45, 1.0));
+            }
+            far
+        });
         if got > 0 {
             self.ring_count += got;
             self.score += got * 10;
@@ -754,6 +1012,7 @@ impl World3 {
             let along = if s.up.y > 0.9 { keep } else { Vec3::ZERO };
             self.runner.launch(s.up * s.power + along);
             self.runner.pos = s.at + s.up * (0.8 + self.runner.half());
+            self.fx.dust(s.at + s.up * 0.8, s.up * 3.0, 8, 0.8);
             self.noises.push(Noise::Spring);
         }
         if self.runner.grounded {
@@ -766,6 +1025,7 @@ impl World3 {
                     if v.length() < 11.0 {
                         self.noises.push(Noise::Dash);
                     }
+                    self.fx.glints(p - pn.up * 0.6, 2, 5.0, Color::new(1.0, 0.85, 0.3, 1.0));
                 }
             }
         }
@@ -786,7 +1046,7 @@ impl World3 {
         }
         for k in popped.into_iter().rev() {
             let (b, _) = self.badniks.remove(k);
-            self.pops.push((b.at + Vec3::Y * 0.5, 0));
+            self.fx.burst(b.at + Vec3::Y * 0.5, 0.9);
             self.score += 100;
             self.noises.push(Noise::Pop);
             if !self.runner.grounded {
@@ -828,7 +1088,7 @@ impl World3 {
         popped.dedup();
         for k in popped.into_iter().rev() {
             let (b, _) = self.badniks.remove(k);
-            self.pops.push((b.at + Vec3::Y * 0.5, 0));
+            self.fx.burst(b.at + Vec3::Y * 0.5, 0.9);
             self.score += 100;
             self.noises.push(Noise::Pop);
         }
@@ -910,18 +1170,9 @@ impl World3 {
     fn spawn_thing(&mut self) {
         let f = self.cam.forward();
         let at = self.runner.pos + f * 3.0 + Vec3::Y * 3.0;
-        let solid = match self.frames % 3 {
-            0 => Solid::Box(Vec3::splat(0.5)),
-            1 => Solid::Ball(0.5),
-            _ => Solid::Cylinder(0.5, 0.4),
-        };
-        let body = self.phys.add_body(solid, at, f * 2.0, 0.6);
-        self.things.push(Thing { body, solid });
-        self.noises.push(Noise::Thud);
-        if self.things.len() > 80 {
-            let t = self.things.remove(0);
-            self.phys.remove_body(t.body);
-        }
+        let stuff = if self.sandbox { self.chosen } else { Stuff::ALL[(self.hues * 5 % 9) as usize] };
+        let size = if self.sandbox { self.size } else { 1.0 };
+        self.put(stuff, at, self.cam.yaw, size, f * 2.0);
     }
 
     fn animate(&mut self) {
@@ -948,7 +1199,8 @@ impl World3 {
         self.pose.time += rate;
     }
 
-    fn camera(&mut self, turn: f32) {
+    fn camera(&mut self, input: Input) {
+        let turn = input.turn;
         let road = if self.maker.endless() { self.way(self.runner.pos) } else { None };
         let falling = self
             .along(self.runner.pos)
@@ -956,8 +1208,14 @@ impl World3 {
             .filter(|edge| self.maker.endless() && !self.runner.grounded && self.runner.pos.y < *edge);
         let r = &self.runner;
         let cam = &mut self.cam;
-        if turn.abs() > 0.05 && self.guide.is_none() {
-            cam.yaw += turn * 0.045;
+        cam.set.0 = (cam.set.0 - input.look.y).clamp(-0.12, 1.25);
+        if self.held.is_none() {
+            cam.set.1 = (cam.set.1 * (1.0 - input.zoom * 0.1)).clamp(3.5, 18.0);
+        }
+        cam.pitch += (cam.set.0 - cam.pitch) * 0.3;
+        cam.dist += (cam.set.1 - cam.dist) * 0.2;
+        if (turn.abs() > 0.05 || input.look.x != 0.0) && self.guide.is_none() {
+            cam.yaw += turn * 0.045 + input.look.x;
             cam.manual = 90;
         } else if cam.manual > 0 && self.guide.is_none() {
             cam.manual -= 1;
@@ -987,9 +1245,9 @@ impl World3 {
         let mut eye = cam.at + back;
         // Not through the ground (but out of a loop he is going round).
         if self.guide.is_none() && cam.aside <= 0.0 {
-            if let Some(h) = self.phys.ray(cam.at, back.normalize(), back.length()) {
-                if h.moving.is_none() && h.dist > 1.5 {
-                    eye = h.point + h.normal * 0.4;
+            if let Some(h) = self.phys.ray(cam.at, back.normalize(), back.length() + 0.3) {
+                if h.moving.is_none() && h.dist > 1.0 {
+                    eye = cam.at + back.normalize() * (h.dist - 0.35).max(0.8) + h.normal * 0.15;
                 }
             }
         }
@@ -1010,10 +1268,62 @@ impl World3 {
         cam.look += (look - cam.look) * if falling.is_some() { 0.15 } else { 1.0 };
     }
 
+    /// The run is over: once he has gone under, the view comes back up and
+    /// round the place he fell from.
+    fn look_back(&mut self, input: Input) {
+        let t = self.splash.map_or(u32::MAX, |(_, t)| t);
+        if t < 50 {
+            self.camera(input);
+            return;
+        }
+        let Some((road, _)) = self.along(self.runner.pos) else { return };
+        let a = self.cam.yaw + std::f32::consts::PI + (t - 50) as f32 * 0.0035;
+        let eye = road + vec3(a.cos() * 17.0, 8.0, a.sin() * 17.0);
+        self.cam.eye += (eye - self.cam.eye) * 0.04;
+        self.cam.look += (road + Vec3::Y * 1.5 - self.cam.look) * 0.06;
+        self.cam.fov += (62.0 - self.cam.fov) * 0.05;
+    }
+
     /// Restart the run (a new course) or the zone.
     pub fn restart(&mut self, maker: Box<dyn Maker>) {
         let best = self.best.max(self.distance);
         *self = World3::new(maker, self.runner.character, best);
+    }
+
+    /// The camera as macroquad wants it: after him, or the free one.
+    fn lens(&self) -> Camera3D {
+        let (position, target, fov) = if self.him {
+            (self.cam.eye, self.cam.look, self.cam.fov)
+        } else {
+            (self.free.at, self.free.at + self.free.ahead(), 62.0)
+        };
+        Camera3D {
+            position,
+            target,
+            up: Vec3::Y,
+            fovy: fov.to_radians(),
+            z_near: 0.12,
+            z_far: 1700.0,
+            ..Default::default()
+        }
+    }
+
+    /// Another set of things to play with (the sandbox's scenes), with what
+    /// was being done kept: him if he is there, what is chosen, the gravity,
+    /// and with `same` where the view was.
+    pub fn set_out(&mut self, maker: Box<dyn Maker>, title: &'static str, same: bool) {
+        let old = std::mem::replace(self, World3::new(maker, self.runner.character, self.best));
+        self.title = title;
+        self.chosen = old.chosen;
+        self.size = old.size;
+        self.gravity = old.gravity;
+        self.phys.set_gravity(super::hands::GRAVITY[old.gravity].1);
+        self.him = old.him;
+        // The hints have been read.
+        self.frames = old.frames;
+        if same {
+            self.free = old.free;
+        }
     }
 
     /// The picture: sky, ground, things, him, then the heads-up display.
@@ -1021,78 +1331,147 @@ impl World3 {
         for p in self.pieces.iter_mut().filter(|p| !p.dressed) {
             p.dressed = true;
             for (meshes, skin) in &mut p.meshes {
-                let t = (*skin != Skin::Plain).then(|| looks.texture(*skin));
+                let t = (!matches!(skin, Skin::Plain | Skin::Tuft)).then(|| looks.texture(*skin));
                 for m in meshes {
                     m.texture = t.clone();
                 }
             }
         }
-        let cam = Camera3D {
-            position: self.cam.eye,
-            target: self.cam.look,
-            up: Vec3::Y,
-            fovy: self.cam.fov.to_radians(),
-            z_near: 0.1,
-            z_far: 900.0,
-            ..Default::default()
+        let cam = self.lens();
+        let (eye, m) = (cam.position, cam.matrix());
+        let ahead = (cam.target - eye).normalize_or(Vec3::X);
+        self.view = m;
+        let view = Frustum::of(m);
+        let time = self.frames as f32 / 60.0;
+
+        // What the sun sees, for the shadows: most of it ahead of him.
+        let span = crate::profile::span("3d/draw/shadows");
+        let flat = vec3(ahead.x, 0.0, ahead.z).normalize_or_zero();
+        let around = if self.him { self.runner.pos + flat * 24.0 } else { eye + ahead * 26.0 };
+        if let Some(sun) = looks.gfx.begin_shadows(&self.sky, around) {
+            let sees = Frustum::of(sun);
+            self.draw_ground(&sees, eye, true);
+            self.draw_solid(looks, &sees, eye, time);
+            looks.gfx.end();
+        }
+        drop(span);
+
+        // Where the horizon is on the screen, and the sun.
+        let on_screen = |p: Vec3| {
+            let c = m * p.extend(1.0);
+            let ndc = c.truncate() / c.w;
+            (c.w > 1e-3).then(|| vec2((ndc.x + 1.0) / 2.0 * screen_width(), (1.0 - ndc.y) / 2.0 * screen_height()))
         };
-        // Where the horizon is on the screen.
-        let f = self.cam.forward();
-        let far = vec3(self.cam.eye.x + f.x * 5000.0, self.cam.eye.y, self.cam.eye.z + f.z * 5000.0);
-        let clip = cam.matrix() * far.extend(1.0);
-        let ndc = if clip.w.abs() > 1e-6 { clip.y / clip.w } else { 0.0 };
-        let horizon = (1.0 - ndc) / 2.0 * screen_height();
+        let horizon = on_screen(eye + flat * 5000.0).map_or(screen_height() / 2.0, |p| p.y);
+        let sun = on_screen(eye + self.sky.sun.normalize() * 1000.0);
         set_default_camera();
-        draw_sky(&self.sky, horizon);
+        draw_sky(&self.sky, horizon, sun);
         set_camera(&cam);
-        looks.gfx.begin(&self.sky, self.cam.eye);
+        looks.gfx.begin(&self.sky, eye, time);
         let span = crate::profile::span("3d/draw/ground");
-        let view = Frustum::of(cam.matrix());
+        self.draw_ground(&view, eye, false);
+        drop(span);
+        let span = crate::profile::span("3d/draw/sky and sea");
+        self.draw_far(looks, &view, eye);
+        drop(span);
+        let span = crate::profile::span("3d/draw/things, badniks, him");
+        self.draw_solid(looks, &view, eye, time);
+        for (pn, _) in &self.panels {
+            let right = pn.dir.cross(pn.up).normalize_or_zero();
+            for at in pn.plates().filter(|at| view.sees(*at, 1.5)) {
+                let m = Mat4::from_cols(
+                    pn.dir.extend(0.0),
+                    pn.up.extend(0.0),
+                    right.extend(0.0),
+                    (at + pn.up * 0.02).extend(1.0),
+                );
+                draw_at(&looks.props.panel, m);
+            }
+        }
+        drop(span);
+        let span = crate::profile::span("3d/draw/effects");
+        looks.gfx.begin_soft();
+        self.draw_soft(looks, Quads::new(eye, ahead));
+        drop(span);
+        let span = crate::profile::span("3d/draw/to GPU");
+        looks.gfx.end();
+        set_default_camera();
+        drop(span);
+        self.hud();
+    }
+
+    /// The ground and what stands on it for good (for the shadows: only
+    /// what casts one).
+    fn draw_ground(&self, view: &Frustum, eye: Vec3, shadows: bool) {
         for p in &self.pieces {
-            for ((meshes, _), balls) in p.meshes.iter().zip(&p.bounds) {
+            for ((meshes, skin), balls) in p.meshes.iter().zip(&p.bounds) {
+                let small = *skin == Skin::Tuft;
+                // The grass is what shadows fall on: it casts none.
+                if shadows && (small || *skin == Skin::Grass) {
+                    continue;
+                }
                 for (m, (c, r)) in meshes.iter().zip(balls) {
-                    if view.sees(*c, *r) {
+                    if view.sees(*c, *r) && (!small || (*c - eye).length() - r < TUFTS) {
                         draw_mesh(m);
                     }
                 }
             }
         }
-        drop(span);
-        let span = crate::profile::span("3d/draw/sky and sea");
-        // Clouds: scattered over a square that goes round with the view.
-        let e = self.cam.eye;
-        for k in 0..18 {
-            let h = |n: u32| ((k * 7919 + n * 104_729) % 1000) as f32 / 1000.0;
-            let wrap = |at: f32, eye: f32| (at - eye).rem_euclid(CLOUDS) - CLOUDS / 2.0 + eye;
-            let at = vec3(wrap(h(1) * CLOUDS, e.x), self.sea + 120.0 + h(3) * 60.0, wrap(h(2) * CLOUDS, e.z));
-            let size = 0.8 + h(4) * 1.2;
-            draw_at(
-                &looks.props.cloud,
-                Mat4::from_translation(at) * Mat4::from_rotation_y(h(5) * 6.0) * Mat4::from_scale(Vec3::splat(size)),
+    }
+
+    /// Clouds, islands and the sea, going round with the view.
+    fn draw_far(&self, looks: &Looks, view: &Frustum, e: Vec3) {
+        let hash = |k: u32, n: u32| (k.wrapping_mul(7919).wrapping_add(n * 104_729) % 1000) as f32 / 1000.0;
+        let wrap = |at: f32, eye: f32, side: f32| (at - eye).rem_euclid(side) - side / 2.0 + eye;
+        let drift = self.frames as f32 / 60.0 * 1.5;
+        for k in 0..22 {
+            let at = vec3(
+                wrap(hash(k, 1) * CLOUDS + drift, e.x, CLOUDS),
+                self.sea.max(e.y - 60.0) + 130.0 + hash(k, 3) * 70.0,
+                wrap(hash(k, 2) * CLOUDS, e.z, CLOUDS),
             );
+            let size = 0.8 + hash(k, 4) * 1.2;
+            if view.sees(at, 40.0 * size) {
+                let turn = Mat4::from_rotation_y(hash(k, 5) * 6.0);
+                draw_at(&looks.props.cloud, Mat4::from_translation(at) * turn * Mat4::from_scale(Vec3::splat(size)));
+            }
         }
-        if self.maker.endless() {
-            let (e, s) = (self.cam.eye, 1500.0);
-            let blue = Color::new(0.16, 0.42, 0.72, 1.0);
-            let v = |x: f32, z: f32| macroquad::models::Vertex {
-                position: vec3(e.x + x, self.sea, e.z + z),
-                uv: Vec2::ZERO,
-                color: super::gfx::rgba(blue),
-                normal: vec4(0.0, 1.0, 0.0, 0.0),
-            };
-            draw_mesh(&Mesh {
-                vertices: vec![v(-s, -s), v(s, -s), v(s, s), v(-s, s)],
-                indices: vec![0, 1, 2, 0, 2, 3],
-                texture: None,
-            });
+        if !self.endless() && !self.sandbox {
+            return;
         }
-        drop(span);
-        let span = crate::profile::span("3d/draw/rings, springs, badniks");
-        let time = self.frames as f32 / 60.0;
+        for k in 0..7 {
+            let at = vec3(wrap(hash(k, 6) * ISLANDS, e.x, ISLANDS), self.sea, wrap(hash(k, 7) * ISLANDS, e.z, ISLANDS));
+            // Not under the road, nor popping up close by.
+            let far = vec2(at.x - e.x, at.z - e.z).length();
+            let rise = ((far - 150.0) / 90.0).clamp(0.0, 1.0);
+            if rise > 0.0 && view.sees(at, 60.0) {
+                let sunk = Mat4::from_translation(at - Vec3::Y * (1.0 - rise) * 30.0);
+                draw_at(&looks.props.islands[k as usize % looks.props.islands.len()], sunk);
+            }
+        }
+        // In squares, so that the light on it is worked out finely enough.
+        let c = super::gfx::rgba(self.sky.sea);
+        let v = |x: f32, z: f32| macroquad::models::Vertex {
+            position: vec3(e.x + x, self.sea, e.z + z),
+            uv: Vec2::ZERO,
+            color: c,
+            normal: vec4(0.0, 1.0, 0.0, super::gfx::WATER),
+        };
+        let s = 1650.0;
+        draw_mesh(&Mesh {
+            vertices: vec![v(-s, -s), v(s, -s), v(s, s), v(-s, s)],
+            indices: vec![0, 1, 2, 0, 2, 3],
+            texture: None,
+        });
+    }
+
+    /// Everything solid that is not the ground: rings, springs, badniks,
+    /// things, him.
+    fn draw_solid(&self, looks: &Looks, view: &Frustum, eye: Vec3, time: f32) {
         let props = &looks.props;
         let pack = &looks.pack;
         for (r, _) in &self.rings {
-            if (*r - self.cam.eye).length() < 160.0 && view.sees(*r, 0.6) {
+            if (*r - eye).length() < 160.0 && view.sees(*r, 0.6) {
                 let m = Mat4::from_translation(*r) * Mat4::from_rotation_y(time * 3.0);
                 match &pack.ring {
                     Some(ring) => ring.draw_still(m * Mat4::from_translation(vec3(0.0, -ring.height / 2.0, 0.0))),
@@ -1110,7 +1489,7 @@ impl World3 {
                 );
             }
         }
-        for (s, _) in &self.springs {
+        for (s, _) in self.springs.iter().filter(|(s, _)| view.sees(s.at, 1.5)) {
             let q = Quat::from_rotation_arc(Vec3::Y, s.up);
             let squash = 1.0 - s.squash * 0.4;
             let m = Mat4::from_rotation_translation(q, s.at) * Mat4::from_scale(vec3(1.0, squash, 1.0));
@@ -1119,19 +1498,7 @@ impl World3 {
                 None => draw_at(if s.red { &props.spring_red } else { &props.spring }, m),
             }
         }
-        for (pn, _) in &self.panels {
-            let right = pn.dir.cross(pn.up).normalize_or_zero();
-            for at in pn.plates() {
-                let m = Mat4::from_cols(
-                    pn.dir.extend(0.0),
-                    pn.up.extend(0.0),
-                    right.extend(0.0),
-                    (at + pn.up * 0.02).extend(1.0),
-                );
-                draw_at(&props.panel, m);
-            }
-        }
-        for (b, _) in &self.badniks {
+        for (b, _) in self.badniks.iter().filter(|(b, _)| view.sees(b.at, 2.0)) {
             let d = b.dir.normalize_or(Vec3::X);
             let face = match b.kind {
                 BadnikKind::Crawler => {
@@ -1158,19 +1525,14 @@ impl World3 {
                 None => draw_at(if b.kind == BadnikKind::Crawler { &props.crawler } else { &props.flyer }, m),
             }
         }
-        drop(span);
-        let span = crate::profile::span("3d/draw/things");
         for t in &self.things {
             let Some((at, rot)) = self.phys.pose(t.body) else { continue };
-            let q = Quat::from_xyzw(rot.i, rot.j, rot.k, rot.w);
-            let place = Mat4::from_rotation_translation(q, at);
-            match t.solid {
-                Solid::Box(h) => draw_at(&props.crate_, place * Mat4::from_scale(h * 2.0)),
-                Solid::Ball(r) => draw_at(&props.ball, place * Mat4::from_scale(Vec3::splat(r * 2.0))),
-                Solid::Cylinder(h, r) => {
-                    draw_at(&props.barrel, place * Mat4::from_scale(vec3(r / 0.4, h * 2.0, r / 0.4)))
-                }
+            if !view.sees(at, 3.0 * t.size) {
+                continue;
             }
+            let q = Quat::from_xyzw(rot.i, rot.j, rot.k, rot.w);
+            let place = Mat4::from_scale_rotation_translation(Vec3::splat(t.size), q, at);
+            draw_at(props.stuff(t.stuff, t.hue), place);
         }
         // What he threw: a ring of light, spinning.
         for (at, _, age) in &self.thrown {
@@ -1179,214 +1541,133 @@ impl World3 {
                 * Mat4::from_scale(Vec3::splat(0.6));
             draw_at(&props.ring, m);
         }
-        // Badniks bursting, and blasts: bits flying out.
-        let bursts = self.pops.iter().map(|(p, t)| (*p, *t as f32 / 24.0, 7, 1.6, 0.55, &props.puff));
-        let bursts = bursts.chain(self.blasts.iter().map(|(p, t)| (*p, *t as f32 / 30.0, 16, 6.0, 1.3, &props.flame)));
-        let splash = self.splash.filter(|(_, t)| *t < 50).map(|(p, t)| (p, t as f32 / 50.0, 18, 5.0, 2.2, &props.puff));
-        let bursts = bursts.chain(splash);
-        for (p, k, n, reach, size, mesh) in bursts {
-            let out = 1.0 - (1.0 - k) * (1.0 - k);
-            for j in 0..n {
-                let a = j as f32 / n as f32 * std::f32::consts::TAU + p.x;
-                let rise = if j % 2 == 0 { 0.9 } else { 0.3 };
-                let at = p + vec3(a.cos(), rise, a.sin()) * out * reach;
-                draw_at(mesh, Mat4::from_translation(at) * Mat4::from_scale(Vec3::splat(size * (1.0 - k))));
-            }
+        // Him (blinking while he cannot be hurt).
+        if self.him && (self.invincible == 0 || (self.invincible / 3).is_multiple_of(2)) {
+            self.draw_him(looks);
         }
-        drop(span);
-        let span = crate::profile::span("3d/draw/him");
-        // His shadow, and him (blinking while he cannot be hurt).
-        let r = &self.runner;
-        if let Some(h) = self.phys.ray(r.pos, -Vec3::Y, 30.0) {
-            let far = (h.dist / 10.0).clamp(0.0, 0.8);
-            let q = Quat::from_rotation_arc(Vec3::Y, h.normal);
-            let m = Mat4::from_rotation_translation(q, h.point + h.normal * 0.04)
-                * Mat4::from_scale(Vec3::splat(1.6 * (1.0 - far)));
-            draw_at(&props.shadow, m);
-        }
-        if self.invincible == 0 || (self.invincible / 3).is_multiple_of(2) {
-            let up = self.draw_up;
-            let fwd = {
-                let f = r.facing - up * r.facing.dot(up);
-                if f.length() > 1e-3 {
-                    f.normalize()
-                } else {
-                    vec3(r.vel.x, 0.0, r.vel.z).normalize_or(Vec3::X)
-                }
-            };
-            let right = fwd.cross(up).normalize_or_zero();
-            let feet = r.pos - up * r.half();
-            let place = Mat4::from_cols(fwd.extend(0.0), up.extend(0.0), right.extend(0.0), feet.extend(1.0));
-            match &pack.character {
-                Some(model) => {
-                    // A ball of one still pose is spun round.
-                    let ball = matches!(self.pose.anim, "ROLL" | "SPIN") && model.still_ball();
-                    let place = if ball {
-                        let mid = Mat4::from_translation(vec3(0.0, r.half(), 0.0));
-                        place * mid * Mat4::from_rotation_z(-self.pose.spin) * mid.inverse()
-                    } else {
-                        place
-                    };
-                    model.draw_anim(place, self.pose.anim, self.pose.time);
-                    // Tails' tails are frames of their own.
-                    if model.has("TAL0") {
-                        let tails = if r.flying.is_some() {
-                            "TAL7"
-                        } else if !r.grounded || r.speed() > 0.5 {
-                            "TAL1"
-                        } else {
-                            "TAL0"
-                        };
-                        let tails = if model.has(tails) { tails } else { "TAL0" };
-                        model.draw_anim(place, tails, self.frames as f32 * 0.3);
-                    }
-                }
-                None => looks.figure.draw(place, &self.pose),
-            }
-        }
-        self.draw_move_effects(props);
-        drop(span);
-        let span = crate::profile::span("3d/draw/to GPU");
-        looks.gfx.end();
-        set_default_camera();
-        drop(span);
-        self.hud();
     }
 
-    /// What some moves add round him: a boost's trail, a bounce's ring, a
-    /// drop dash's sparks, an insta-shield's flash.
-    fn draw_move_effects(&self, props: &Props) {
+    fn draw_him(&self, looks: &Looks) {
+        let r = &self.runner;
+        let up = self.draw_up;
+        let fwd = {
+            let f = r.facing - up * r.facing.dot(up);
+            if f.length() > 1e-3 {
+                f.normalize()
+            } else {
+                vec3(r.vel.x, 0.0, r.vel.z).normalize_or(Vec3::X)
+            }
+        };
+        let right = fwd.cross(up).normalize_or_zero();
+        let feet = r.pos - up * r.half();
+        let place = Mat4::from_cols(fwd.extend(0.0), up.extend(0.0), right.extend(0.0), feet.extend(1.0));
+        let Some(model) = &looks.pack.character else {
+            looks.figure.draw(place, &self.pose);
+            return;
+        };
+        // A ball of one still pose is spun round.
+        let ball = matches!(self.pose.anim, "ROLL" | "SPIN") && model.still_ball();
+        let place = if ball {
+            let mid = Mat4::from_translation(vec3(0.0, r.half(), 0.0));
+            place * mid * Mat4::from_rotation_z(-self.pose.spin) * mid.inverse()
+        } else {
+            place
+        };
+        model.draw_anim(place, self.pose.anim, self.pose.time);
+        // Tails' tails are frames of their own.
+        if model.has("TAL0") {
+            let tails = if r.flying.is_some() {
+                "TAL7"
+            } else if !r.grounded || r.speed() > 0.5 {
+                "TAL1"
+            } else {
+                "TAL0"
+            };
+            let tails = if model.has(tails) { tails } else { "TAL0" };
+            model.draw_anim(place, tails, self.frames as f32 * 0.3);
+        }
+    }
+
+    /// Soft shadows, dust, glows: what some moves add round him, what the
+    /// pointer is on.
+    fn draw_soft(&self, looks: &Looks, mut q: Quads) {
+        let black = |a: f32| Color::new(0.03, 0.04, 0.1, a);
+        // A spot right under him, on whatever he is over: where he will
+        // land, wherever the sun puts his shadow. The same under things
+        // and badniks where the sun casts none.
+        if self.him {
+            let r = &self.runner;
+            if let Some(h) = self.phys.ray(r.pos, -Vec3::Y, 40.0) {
+                let far = (h.dist / 14.0).clamp(0.0, 1.0);
+                q.lying(h.point + h.normal * 0.05, h.normal, 2.1 - far * 0.9, black(0.75 - far * 0.35));
+            }
+        }
+        if !looks.gfx.shadows() {
+            let things = self.things.iter().filter_map(|t| Some((self.phys.pose(t.body)?.0, 1.6 * t.size)));
+            let badniks = self.badniks.iter().map(|(b, _)| (b.at + Vec3::Y * 0.3, 1.8));
+            for (at, size) in things.chain(badniks) {
+                if let Some(h) = self.phys.ray(at + Vec3::Y * 0.05, -Vec3::Y, 12.0).filter(|h| h.moving.is_none()) {
+                    let far = (h.dist / 12.0).clamp(0.0, 1.0);
+                    q.lying(h.point + h.normal * 0.05, h.normal, size, black(0.6 * (1.0 - far)));
+                }
+            }
+        }
+        self.fx.draw(&mut q);
+        if self.him {
+            self.draw_moves(&mut q);
+        }
+        // What the pointer holds: a line to it; what it could take: a glow.
+        if let Some(h) = self.held {
+            if let Some(at) = self.phys.gripped(h.body, h.grip) {
+                let c = Color::new(0.72, 0.62, 1.0, 0.85);
+                let from = if self.him {
+                    self.runner.pos + Vec3::Y * 0.3
+                } else {
+                    let right = self.free.ahead().cross(Vec3::Y).normalize_or(Vec3::X);
+                    self.free.at + self.free.ahead() * 0.9 + right * 0.45 - Vec3::Y * 0.42
+                };
+                q.line(from, at, 0.09, c);
+                q.facing(at, 0.7, Look::Soft, c);
+                q.facing(at, 0.6, Look::Star, WHITE);
+            }
+        } else if let Some(b) = self.pointed.and_then(|p| p.body) {
+            if let (Some((at, _)), Some(t)) = (self.phys.pose(b), self.things.iter().find(|t| t.body == b)) {
+                q.facing(at, 2.6 * t.size, Look::Soft, Color::new(0.8, 0.72, 1.0, 0.4));
+            }
+        }
+        q.draw(&looks.soft);
+    }
+
+    /// What some moves add round him: a bounce's ring, a drop dash's
+    /// sparks, an insta-shield's flash.
+    fn draw_moves(&self, q: &mut Quads) {
+        use std::f32::consts::TAU;
         let r = &self.runner;
         let t = self.frames as f32;
-        let small = |at: Vec3, size: f32| Mat4::from_translation(at) * Mat4::from_scale(Vec3::splat(size));
         if r.boosting {
-            let back = -r.vel.normalize_or(r.facing);
-            for k in 0..6 {
-                let along = 0.7 + k as f32 * 0.55 + (t * 0.4 + k as f32).sin().abs() * 0.15;
-                let side = vec3(-back.z, 0.0, back.x) * ((t * 0.9 + k as f32 * 2.1).sin() * 0.25);
-                let at = r.pos + back * along + side + Vec3::Y * ((t * 0.7 + k as f32 * 1.3).sin() * 0.15);
-                draw_at(&props.puff, small(at, 0.42 - k as f32 * 0.05));
-            }
+            q.facing(r.pos, 2.6, Look::Soft, Color::new(0.5, 0.85, 1.0, 0.7));
         }
         if r.bouncing.is_some() {
             for k in 0..8 {
-                let a = k as f32 / 8.0 * std::f32::consts::TAU + t * 0.2;
-                draw_at(&props.puff, small(r.pos + vec3(a.cos(), 0.0, a.sin()) * 0.75, 0.35));
+                let a = k as f32 / 8.0 * TAU + t * 0.2;
+                q.facing(r.pos + vec3(a.cos(), 0.0, a.sin()) * 0.75, 0.6, Look::Soft, Color::new(0.6, 0.9, 1.0, 0.8));
             }
         }
         if r.drop_ready() {
             for k in 0..4 {
-                let a = t * 0.5 + k as f32 / 4.0 * std::f32::consts::TAU;
+                let a = t * 0.5 + k as f32 / 4.0 * TAU;
                 let at = r.pos + vec3(a.cos(), (a * 2.0).sin() * 0.3, a.sin()) * 0.7;
-                draw_at(&props.ring, small(at, 0.25) * Mat4::from_rotation_y(a));
+                q.facing(at, 0.55, Look::Star, Color::new(1.0, 0.9, 0.5, 1.0));
             }
         }
         if let Some(f) = r.shielding {
             let out = 0.6 + f as f32 / 16.0 * 0.6;
+            q.facing(r.pos, out * 3.4, Look::Soft, Color::new(0.8, 0.95, 1.0, 0.6));
             for k in 0..12 {
-                let a = k as f32 / 12.0 * std::f32::consts::TAU;
+                let a = k as f32 / 12.0 * TAU;
                 let b = (k % 3) as f32 - 1.0;
-                draw_at(&props.puff, small(r.pos + vec3(a.cos(), b * 0.5, a.sin()) * out, 0.3));
+                q.facing(r.pos + vec3(a.cos(), b * 0.5, a.sin()) * out, 0.5, Look::Star, WHITE);
             }
-        }
-    }
-
-    fn hud(&self) {
-        use crate::ui::theme::{measure_bold, text_bold, text_bold_centered};
-        let shadowed = |s: &str, x: f32, y: f32, size: f32, c: Color| {
-            text_bold(s, x + 2.0, y + 2.0, size, Color::new(0.0, 0.0, 0.0, 0.55));
-            text_bold(s, x, y, size, c);
-        };
-        let yellow = Color::new(1.0, 0.86, 0.2, 1.0);
-        shadowed("SCORE", 24.0, 40.0, 22.0, yellow);
-        shadowed(&self.score.to_string(), 120.0, 40.0, 22.0, WHITE);
-        let secs = self.frames / 60;
-        shadowed("TIME", 24.0, 68.0, 22.0, yellow);
-        shadowed(&format!("{}:{:02}", secs / 60, secs % 60), 120.0, 68.0, 22.0, WHITE);
-        let flash = self.ring_count == 0 && (self.frames / 20).is_multiple_of(2);
-        shadowed("RINGS", 24.0, 96.0, 22.0, if flash { RED } else { yellow });
-        shadowed(&self.ring_count.to_string(), 120.0, 96.0, 22.0, WHITE);
-        // The boost left.
-        if let Some(g) = self.runner.boost_gauge() {
-            shadowed("BOOST", 24.0, 124.0, 22.0, yellow);
-            let (x, y, bw, bh) = (120.0, 108.0, 120.0, 14.0);
-            draw_rectangle(x - 2.0, y - 2.0, bw + 4.0, bh + 4.0, Color::new(0.0, 0.0, 0.0, 0.55));
-            let c = if g < 0.25 { Color::new(1.0, 0.45, 0.3, 1.0) } else { Color::new(0.45, 0.85, 1.0, 1.0) };
-            draw_rectangle(x, y, bw * g, bh, c);
-        }
-        if self.maker.endless() {
-            shadowed(&format!("{} m", self.distance as u32), screen_width() - 160.0, 40.0, 26.0, WHITE);
-            if self.best >= 20.0 {
-                let c = if self.distance > self.best { yellow } else { Color::new(1.0, 1.0, 1.0, 0.75) };
-                shadowed(&format!("record {} m", self.best as u32), screen_width() - 160.0, 66.0, 16.0, c);
-            }
-        }
-        let speed = self.runner.speed() * K * 60.0 * 3.6;
-        shadowed(&format!("{:.0} km/h", speed), 24.0, screen_height() - 24.0, 18.0, Color::new(1.0, 1.0, 1.0, 0.8));
-        let (w, h) = (screen_width(), screen_height());
-        // A milestone just passed.
-        let (mark, shown) = self.milestone;
-        if mark > 0 && shown < 120 && !self.over {
-            let a = (1.0 - shown as f32 / 120.0).min(1.0);
-            let size = 44.0 + (1.0 - a) * 10.0;
-            text_bold_centered(
-                &format!("{mark} m"),
-                w / 2.0 + 2.0,
-                h * 0.24 + 2.0,
-                size,
-                Color::new(0.0, 0.0, 0.0, 0.5 * a),
-            );
-            text_bold_centered(&format!("{mark} m"), w / 2.0, h * 0.24, size, Color::new(1.0, 0.86, 0.2, a));
-        }
-        // How to play, for the first seconds.
-        if self.frames < 540 && !self.over && !self.paused {
-            let a = ((540 - self.frames) as f32 / 60.0).min(1.0);
-            let mut hint =
-                "Arrows: run  ·  Space: jump  ·  Shift: roll, spin dash  ·  Q / E: camera  ·  P: pause".to_string();
-            // Moves on the action button come first on it.
-            let on_action: Vec<String> = (self.runner.kit.blocks.iter())
-                .filter(|b| b.on == crate::sonic::kit::Button::Action)
-                .map(|b| b.ability.name().to_lowercase())
-                .collect();
-            if !on_action.is_empty() {
-                hint = hint.replace("Shift: roll, spin dash", &format!("X: {}", on_action.join(", ")));
-            }
-            if !self.maker.endless() {
-                hint.push_str("  ·  N: drop a thing  ·  B: blast");
-            }
-            // Above the speed when there is no room beside it.
-            let size = fitting(&hint, 15.0, w);
-            let y = if measure_bold(&hint, size) / 2.0 > w / 2.0 - 130.0 { h - 56.0 } else { h - 24.0 };
-            text_bold_centered(&hint, w / 2.0 + 1.0, y + 1.0, size, Color::new(0.0, 0.0, 0.0, 0.5 * a));
-            text_bold_centered(&hint, w / 2.0, y, size, Color::new(1.0, 1.0, 1.0, 0.9 * a));
-        }
-        if self.paused {
-            draw_rectangle(0.0, 0.0, w, h, Color::new(0.0, 0.0, 0.0, 0.45));
-            text_bold_centered("Paused", w / 2.0, h / 2.0 - 70.0, 44.0, WHITE);
-            let lines = [
-                "Arrows or WASD: run the way the camera looks  ·  Space: jump (again in the air: each character's move)",
-                "Shift, X or C: roll at speed  ·  standing: hold it, tap Space to rev a spin dash, let go to dash",
-                "Q / E or right-drag: turn the camera  ·  N: drop a thing  ·  B: blast",
-                "P: go on  ·  Esc: back to the library",
-            ];
-            for (k, line) in lines.iter().enumerate() {
-                let c = if k == 3 { yellow } else { Color::new(1.0, 1.0, 1.0, 0.9) };
-                text_bold_centered(line, w / 2.0, h / 2.0 - 16.0 + k as f32 * 26.0, fitting(line, 15.0, w), c);
-            }
-        }
-        // The end of the run, once the splash has been seen.
-        if self.over && self.splash.is_none_or(|(_, t)| t > 40) {
-            draw_rectangle(0.0, 0.0, w, h, Color::new(0.0, 0.0, 0.0, 0.35));
-            text_bold_centered(&format!("{} m", self.distance as u32), w / 2.0, h / 2.0 - 30.0, 48.0, WHITE);
-            let line = if self.distance > self.best && self.best >= 20.0 {
-                "New record!".to_string()
-            } else if self.best >= 20.0 {
-                format!("Record: {} m", self.best as u32)
-            } else {
-                String::new()
-            };
-            text_bold_centered(&line, w / 2.0, h / 2.0 + 14.0, 22.0, yellow);
-            text_bold_centered("Space: run again  ·  Esc: back", w / 2.0, h / 2.0 + 52.0, 18.0, WHITE);
         }
     }
 }
@@ -1463,11 +1744,6 @@ fn anim_for(r: &Runner) -> (&'static str, f32) {
     } else {
         ("DASH", 0.4)
     }
-}
-
-/// `size`, or the one that lets `line` fit a window `width` wide.
-fn fitting(line: &str, size: f32, width: f32) -> f32 {
-    (size * (width - 32.0) / crate::ui::theme::measure_bold(line, size).max(1.0)).floor().clamp(9.0, size)
 }
 
 #[cfg(test)]
@@ -1607,13 +1883,57 @@ mod tests {
     }
 
     #[test]
+    fn a_press_between_two_steps_is_not_lost() {
+        // At 144 frames a second more than half the frames have no step.
+        let mut w = world(|_| {});
+        let dt = 1.0 / 144.0;
+        for press in 0..12 {
+            for _ in 0..200 {
+                w.update(dt, Input::default());
+            }
+            assert!(w.runner.grounded);
+            for _ in 0..press % 5 {
+                w.update(dt, Input::default());
+            }
+            w.noises.clear();
+            w.update(dt, Input { jump: true, jump_pressed: true, ..Input::default() });
+            for _ in 0..3 {
+                w.update(dt, Input { jump: true, ..Input::default() });
+            }
+            assert!(w.noises.contains(&Noise::Jump), "press {press} was lost");
+            // And it counts once.
+            let jumps = w.noises.iter().filter(|n| **n == Noise::Jump).count();
+            assert_eq!(jumps, 1);
+        }
+    }
+
+    #[test]
+    fn he_leaves_and_comes_back_and_the_camera_flies_meanwhile() {
+        let mut w = world(|_| {});
+        run(&mut w, forward(), 60);
+        w.step(Input { join: true, ..Input::default() });
+        assert!(!w.him);
+        // Flying ahead for a second, down as far as the floor lets it.
+        let (at, him) = (w.free.at, w.runner.pos);
+        run(&mut w, forward(), 60);
+        assert!((w.free.at - at).length() > 5.0 && w.runner.pos == him, "it flies, he does not run");
+        run(&mut w, Input { rise: -1.0, ..Input::default() }, 240);
+        assert!((0.2..1.5).contains(&w.free.at.y), "over the floor: {}", w.free.at.y);
+        w.step(Input { join: true, ..Input::default() });
+        assert!(w.him && (w.runner.pos - w.free.at).length() < 16.0);
+        run(&mut w, Input::default(), 60);
+        assert!(w.runner.grounded && (w.runner.pos.y - 0.76).abs() < 0.1, "on the ground: {}", w.runner.pos.y);
+    }
+
+    #[test]
     fn things_dropped_fall_and_a_blast_throws_them() {
-        let mut w = world(|st| st.things.push((Solid::Box(Vec3::splat(0.5)), vec3(3.0, 0.5, 0.0))));
+        let put = Put { stuff: Stuff::Crate, at: vec3(3.0, 0.5, 0.0), turn: 0.0, size: 1.0 };
+        let mut w = world(|st| st.things.push(put));
         w.step(Input { spawn: true, ..Input::default() });
         assert_eq!(w.things.len(), 2);
         run(&mut w, Input::default(), 120);
         let resting: Vec<f32> = w.things.iter().map(|t| w.phys.pose(t.body).unwrap().0.y).collect();
-        assert!(resting.iter().all(|y| (0.3..1.7).contains(y)), "at rest on the floor: {resting:?}");
+        assert!(resting.iter().all(|y| (0.0..2.0).contains(y)), "at rest on the floor: {resting:?}");
         w.step(Input { blast: true, ..Input::default() });
         run(&mut w, Input::default(), 10);
         let (at, _) = w.phys.pose(w.things[0].body).unwrap();

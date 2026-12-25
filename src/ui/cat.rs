@@ -152,6 +152,13 @@ fn picture<const N: usize>(k: usize) -> [u8; N] {
     out
 }
 
+/// The cat on red, to put on things.
+pub fn texture() -> Texture2D {
+    let t = Texture2D::from_rgba8(64, 64, &picture::<{ 64 * 64 * 4 }>(4));
+    t.set_filter(FilterMode::Nearest);
+    t
+}
+
 /// The programs' window icon.
 pub fn icon() -> miniquad::conf::Icon {
     miniquad::conf::Icon { small: picture(1), medium: picture(2), big: picture(4) }

@@ -188,6 +188,8 @@ pub struct App {
     music: music::Music,
     /// A special stage being played (it takes the whole screen).
     special: Option<special::SpecialRun>,
+    /// Whether the sun casts shadows in the 3D mode.
+    shadows_3d: bool,
     /// The 3D mode being played (it takes the whole screen).
     three: Option<three::Three>,
     /// The sprite region editor (it takes the whole screen too), and while
@@ -324,6 +326,7 @@ impl App {
             audio: Audio::new(s.volume),
             title: (!skip_title && s.show_title).then_some(Title::Showing),
             cat: Default::default(),
+            shadows_3d: true,
             s,
             world,
             objects: vec![],
@@ -1427,7 +1430,7 @@ impl App {
             Action::LevelContinue => self.level_continue(),
             Action::OpenAct(i) => self.open_act(i),
             Action::RandomAct { edit } => self.random_act(edit),
-            Action::Play3d { zone } => self.play_3d(zone),
+            Action::Play3d(place) => self.play_3d(place),
             Action::EditCharacters => self.edit_characters_or_studio(),
             Action::OpenLevel(i) => self.open_level(i),
             Action::EditLevel(i) => self.open_level_editor(i),

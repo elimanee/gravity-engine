@@ -150,10 +150,8 @@ pub enum Action {
     OpenAct(usize),
     /// The character editor: characters of the player's own.
     EditCharacters,
-    /// The 3D mode: the endless run or the open zone.
-    Play3d {
-        zone: bool,
-    },
+    /// The 3D mode, in one of its worlds.
+    Play3d(crate::three::Place),
     /// Play a new random act, or open the last one in the level editor (to keep it).
     RandomAct {
         edit: bool,

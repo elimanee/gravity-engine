@@ -288,12 +288,12 @@ fn sonic_run(app: &mut App) {
 
 fn run_3d(app: &mut App) {
     fresh(app);
-    app.play_3d_seeded(false, 0x5eed);
+    app.play_3d_seeded(crate::three::Place::Run, 0x5eed);
 }
 
 fn zone_3d(app: &mut App) {
     app.three = None;
-    app.play_3d_seeded(true, 7);
+    app.play_3d_seeded(crate::three::Place::Zone, 7);
 }
 
 #[cfg(test)]

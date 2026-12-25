@@ -7,6 +7,9 @@
 //! about 1.5 m tall.
 
 use super::gfx::{cuboid, cylinder, sphere, torus, Shape};
+use super::phys::Solid;
+use super::sandbox::Stuff;
+use super::scenery::island;
 use crate::sonic::Character;
 use macroquad::prelude::*;
 
@@ -141,11 +144,11 @@ impl Figure {
                 Mat4::IDENTITY,
             );
         } else {
-            body.append(&sphere(vec3(0.0, 0.62, 0.0), vec3(0.25, 0.3, 0.25), 8, 10, l.main), Mat4::IDENTITY);
-            body.append(&sphere(vec3(0.1, 0.58, 0.0), vec3(0.18, 0.22, 0.19), 6, 8, l.skin), Mat4::IDENTITY);
+            body.append(&sphere(vec3(0.0, 0.62, 0.0), vec3(0.25, 0.3, 0.25), 12, 16, l.main), Mat4::IDENTITY);
+            body.append(&sphere(vec3(0.1, 0.58, 0.0), vec3(0.18, 0.22, 0.19), 10, 14, l.skin), Mat4::IDENTITY);
         }
         // Head, muzzle, nose, eyes.
-        body.append(&sphere(head, Vec3::splat(0.34), 10, 12, l.main), Mat4::IDENTITY);
+        body.append(&sphere(head, Vec3::splat(0.34), 14, 20, l.main), Mat4::IDENTITY);
         body.append(&sphere(head + vec3(0.24, -0.08, 0.0), vec3(0.14, 0.11, 0.19), 6, 8, l.skin), Mat4::IDENTITY);
         body.append(&sphere(head + vec3(0.38, -0.04, 0.0), Vec3::splat(0.045), 4, 6, BLACK), Mat4::IDENTITY);
         eyes(&mut body, &l, head + vec3(0.26, 0.08, 0.0), matches!(c, Character::Exe));
@@ -231,14 +234,22 @@ impl Figure {
             g.meshes(None)
         });
         // Curled up: a ball with the spikes swept round.
-        let mut ball = sphere(vec3(0.0, 0.0, 0.0), Vec3::splat(0.46), 10, 12, l.main);
-        for k in 0..6 {
-            let a = k as f32 / 6.0 * std::f32::consts::TAU;
-            let out = vec3(a.cos(), a.sin(), 0.0);
-            let tangent = vec3(-a.sin(), a.cos(), 0.0);
-            ball.append(&spike(out * 0.36, out * 0.7 - tangent, 0.32, 0.14, l.main), Mat4::IDENTITY);
+        let mut ball = sphere(Vec3::ZERO, Vec3::splat(0.45), 14, 20, l.main);
+        // Rows of spikes swept back round it, and his belly showing.
+        for (row, z) in [-0.24f32, 0.0, 0.24].into_iter().enumerate() {
+            for k in 0..5 {
+                let a = (k as f32 + row as f32 * 0.5) / 5.0 * std::f32::consts::TAU;
+                let out = vec3(a.cos(), a.sin(), 0.0);
+                let tangent = vec3(-a.sin(), a.cos(), 0.0);
+                let r = (0.45f32 * 0.45 - z * z).sqrt() * 0.82;
+                let at = out * r + Vec3::Z * z;
+                ball.append(&spike(at, out * 0.55 - tangent + Vec3::Z * z, 0.32, 0.13, l.main), Mat4::IDENTITY);
+            }
         }
-        ball.append(&sphere(vec3(0.3, 0.1, 0.0), vec3(0.14, 0.12, 0.18), 5, 6, l.skin), Mat4::IDENTITY);
+        ball.append(&sphere(vec3(0.27, 0.12, 0.0), vec3(0.2, 0.2, 0.26), 7, 10, l.skin), Mat4::IDENTITY);
+        ball.append(&sphere(vec3(-0.12, -0.3, 0.13), vec3(0.2, 0.17, 0.1), 6, 8, l.shoe), Mat4::IDENTITY);
+        ball.append(&sphere(vec3(-0.12, -0.3, -0.13), vec3(0.2, 0.17, 0.1), 6, 8, l.shoe), Mat4::IDENTITY);
+        let ball = ball.shiny(0.35);
         // The hammer: a handle down from the hand along the arm, the head
         // at its end.
         let hammer = if hammer_too || matches!(c, Character::Amy) {
@@ -264,7 +275,7 @@ impl Figure {
             vec![]
         };
         Figure {
-            body: body.meshes(None),
+            body: body.shiny(0.12).meshes(None),
             arm,
             leg,
             ball: ball.meshes(None),
@@ -284,6 +295,9 @@ impl Figure {
             return;
         }
         let run = (pose.speed / 6.0).clamp(0.0, 1.0);
+        // Breathing when he stands; up and down with his steps when he runs.
+        let bob = if pose.air { 0.0 } else { (pose.phase * 2.0).sin() * (0.012 + run * 0.035) };
+        let place = place * Mat4::from_translation(vec3(0.0, bob, 0.0));
         let lean = if pose.skidding { -0.35 } else { run * 0.3 };
         let base = place * Mat4::from_rotation_z(-lean);
         draw_at(&self.body, base);
@@ -325,14 +339,10 @@ pub struct Props {
     pub panel: Vec<Mesh>,
     pub crawler: Vec<Mesh>,
     pub flyer: Vec<Mesh>,
-    pub shadow: Vec<Mesh>,
-    /// What a badnik bursts into, a blast's fire, and a cloud.
-    pub puff: Vec<Mesh>,
-    pub flame: Vec<Mesh>,
     pub cloud: Vec<Mesh>,
-    pub crate_: Vec<Mesh>,
-    pub ball: Vec<Mesh>,
-    pub barrel: Vec<Mesh>,
+    pub islands: Vec<Vec<Mesh>>,
+    /// The things to play with, each in its colours (by [`Stuff::ALL`]'s order).
+    stuff: Vec<Vec<Vec<Mesh>>>,
 }
 
 impl Default for Props {
@@ -348,7 +358,7 @@ impl Props {
             let mut t = torus(0.36, 0.07, 18, 6, gold);
             let mut s = Shape::default();
             s.append(&t, Mat4::from_rotation_x(std::f32::consts::FRAC_PI_2));
-            t = s;
+            t = s.shiny(1.0);
             t.meshes(None)
         };
         let spring_of = |top: Color| {
@@ -360,7 +370,7 @@ impl Props {
                 );
             }
             s.append(&cylinder(Vec3::ZERO, 0.62, 0.8, 0.6, 0.55, 14, top), Mat4::IDENTITY);
-            s.meshes(None)
+            s.shiny(0.6).meshes(None)
         };
         let panel = {
             let mut s = cuboid(vec3(-1.0, 0.0, -0.8), vec3(1.0, 0.06, 0.8), Color::new(0.3, 0.3, 0.35, 1.0));
@@ -417,29 +427,6 @@ impl Props {
             );
             s.meshes(None)
         };
-        let shadow = {
-            let mut s = Shape::default();
-            let c = Color::new(0.0, 0.0, 0.0, 0.5);
-            let mid = s.vertex(Vec3::ZERO, Vec3::Y, Vec2::ZERO, c);
-            let n = 16;
-            for k in 0..=n {
-                let a = k as f32 / n as f32 * std::f32::consts::TAU;
-                s.vertex(vec3(a.cos() * 0.5, 0.0, a.sin() * 0.5), Vec3::Y, Vec2::ZERO, c);
-            }
-            for k in 0..n {
-                s.tri(mid, mid + 2 + k, mid + 1 + k);
-            }
-            s.meshes(None)
-        };
-        let puff = sphere(Vec3::ZERO, Vec3::splat(0.5), 6, 8, Color::new(1.0, 0.98, 0.9, 1.0)).meshes(None);
-        let flame = {
-            let mut s = sphere(Vec3::ZERO, Vec3::splat(0.5), 6, 8, Color::new(1.0, 0.55, 0.1, 1.0));
-            s.append(
-                &sphere(vec3(0.0, 0.1, 0.0), Vec3::splat(0.36), 5, 8, Color::new(1.0, 0.9, 0.35, 1.0)),
-                Mat4::IDENTITY,
-            );
-            s.meshes(None)
-        };
         let cloud = {
             let white = Color::new(1.0, 1.0, 1.0, 1.0);
             let mut s = sphere(Vec3::ZERO, vec3(22.0, 5.0, 12.0), 6, 10, white);
@@ -452,28 +439,6 @@ impl Props {
             }
             s.meshes(None)
         };
-        let wood = Color::new(0.7, 0.48, 0.25, 1.0);
-        let crate_ = {
-            let mut s = cuboid(Vec3::splat(-0.5), Vec3::splat(0.5), wood);
-            for (a, b) in [
-                (vec3(-0.52, -0.52, -0.52), vec3(0.52, -0.38, 0.52)),
-                (vec3(-0.52, 0.38, -0.52), vec3(0.52, 0.52, 0.52)),
-            ] {
-                s.append(&cuboid(a, b, Color::new(0.5, 0.32, 0.15, 1.0)), Mat4::IDENTITY);
-            }
-            s.meshes(None)
-        };
-        let ball = sphere(Vec3::ZERO, Vec3::splat(0.5), 10, 14, Color::new(0.95, 0.3, 0.3, 1.0)).meshes(None);
-        let barrel = {
-            let mut s = cylinder(Vec3::ZERO, -0.5, 0.5, 0.4, 0.4, 14, Color::new(0.2, 0.55, 0.3, 1.0));
-            for y in [-0.3f32, 0.3] {
-                s.append(
-                    &torus(0.41, 0.03, 14, 4, Color::new(0.3, 0.3, 0.32, 1.0)),
-                    Mat4::from_translation(vec3(0.0, y, 0.0)),
-                );
-            }
-            s.meshes(None)
-        };
         Props {
             ring,
             spring: spring_of(Color::new(1.0, 0.85, 0.1, 1.0)),
@@ -481,13 +446,153 @@ impl Props {
             panel,
             crawler,
             flyer,
-            shadow,
-            puff,
-            flame,
             cloud,
-            crate_,
-            ball,
-            barrel,
+            islands: (1..=3).map(|k| island(k).meshes(None)).collect(),
+            stuff: Stuff::ALL.into_iter().map(stuff_meshes).collect(),
         }
+    }
+
+    /// A thing's meshes, in the colour `hue` gives it.
+    pub fn stuff(&self, stuff: Stuff, hue: u32) -> &[Mesh] {
+        let kinds = Stuff::ALL.iter().position(|s| *s == stuff).map_or(&self.stuff[0], |i| &self.stuff[i]);
+        &kinds[hue as usize % kinds.len()]
+    }
+}
+
+/// The colours of what comes in several.
+const HUES: [Color; 6] = [
+    Color::new(0.95, 0.3, 0.32, 1.0),
+    Color::new(1.0, 0.62, 0.18, 1.0),
+    Color::new(0.98, 0.85, 0.25, 1.0),
+    Color::new(0.32, 0.78, 0.42, 1.0),
+    Color::new(0.3, 0.6, 1.0, 1.0),
+    Color::new(0.68, 0.45, 0.98, 1.0),
+];
+
+/// Meshes of a thing the size it usually is, one set a colour.
+fn stuff_meshes(stuff: Stuff) -> Vec<Vec<Mesh>> {
+    let one = |s: Shape| vec![s.meshes(None)];
+    let all = |make: &dyn Fn(Color, usize) -> Shape| {
+        HUES.iter().enumerate().map(|(k, c)| make(*c, k).meshes(None)).collect::<Vec<_>>()
+    };
+    let (wood, dark) = (Color::new(0.8, 0.56, 0.31, 1.0), Color::new(0.56, 0.37, 0.19, 1.0));
+    match (stuff, stuff.solid(1.0)) {
+        (Stuff::Crate, Solid::Box(h)) => {
+            // Boards, framed on every edge.
+            let mut s = cuboid(-h * 0.94, h * 0.94, wood);
+            let t = 0.075;
+            for (a, b) in [(-1.0f32, -1.0f32), (-1.0, 1.0), (1.0, -1.0), (1.0, 1.0)] {
+                let (p, q) = (a * (h.x - t), b * (h.x - t));
+                for (mid, half) in [
+                    (vec3(p, 0.0, q), vec3(t, h.y, t)),
+                    (vec3(p, q, 0.0), vec3(t * 0.98, t * 0.98, h.z * 0.99)),
+                    (vec3(0.0, p, q), vec3(h.x * 0.99, t * 0.98, t * 0.98)),
+                ] {
+                    s.append(&cuboid(mid - half, mid + half, dark), Mat4::IDENTITY);
+                }
+            }
+            one(s)
+        }
+        (Stuff::Barrel, Solid::Cylinder(h, r)) => {
+            let mut s = cylinder(Vec3::ZERO, -h, 0.0, r * 0.86, r, 16, Color::new(0.24, 0.6, 0.35, 1.0));
+            s.append(&cylinder(Vec3::ZERO, 0.0, h, r, r * 0.86, 16, Color::new(0.24, 0.6, 0.35, 1.0)), Mat4::IDENTITY);
+            for y in [-0.3f32, 0.3] {
+                let hoop = torus(r * 0.95, 0.03, 16, 5, Color::new(0.4, 0.42, 0.46, 1.0)).shiny(0.8);
+                s.append(&hoop, Mat4::from_translation(vec3(0.0, y, 0.0)));
+            }
+            one(s)
+        }
+        (Stuff::Ball, Solid::Ball(r)) => all(&|c, _| {
+            // A light band round it, to see it roll.
+            let mut s = sphere(Vec3::ZERO, Vec3::splat(r), 14, 20, c);
+            for (p, k) in s.pos.iter().zip(s.colour.iter_mut()) {
+                if p.y.abs() < r * 0.2 {
+                    *k = [250, 246, 236, 255];
+                }
+            }
+            s.shiny(0.6)
+        }),
+        (Stuff::Beach, Solid::Ball(r)) => all(&|c, _| {
+            let mut s = Shape::default();
+            // Six sectors, coloured and white in turn.
+            let whole = sphere(Vec3::ZERO, Vec3::splat(r), 12, 24, c);
+            for t in &whole.tris {
+                let mid = t.iter().map(|&i| whole.pos[i as usize]).sum::<Vec3>() / 3.0;
+                let sector = ((mid.z.atan2(mid.x) / std::f32::consts::TAU + 1.0) * 6.0) as usize % 6;
+                let i = t.map(|i| {
+                    let i = i as usize;
+                    s.vertex(
+                        whole.pos[i],
+                        whole.normal[i],
+                        Vec2::ZERO,
+                        if sector.is_multiple_of(2) { c } else { WHITE },
+                    )
+                });
+                s.tri(i[0], i[1], i[2]);
+            }
+            s.shiny(0.5)
+        }),
+        (Stuff::Steel, Solid::Ball(r)) => {
+            one(sphere(Vec3::ZERO, Vec3::splat(r), 16, 22, Color::new(0.5, 0.53, 0.6, 1.0)).shiny(1.0))
+        }
+        (Stuff::Domino, Solid::Box(h)) => all(&|c, k| {
+            let mut s = cuboid(-h, h, c);
+            // A line across each face and its dots.
+            for side in [-1.0f32, 1.0] {
+                let x = side * (h.x + 0.004);
+                let mark = |s: &mut Shape, y: f32, z: f32, a: f32, b: f32| {
+                    let p =
+                        [vec3(x, y - a, z - b), vec3(x, y - a, z + b), vec3(x, y + a, z + b), vec3(x, y + a, z - b)];
+                    let i = p.map(|p| s.vertex(p, Vec3::X * side, Vec2::ZERO, WHITE));
+                    s.tri(i[0], i[1], i[2]);
+                    s.tri(i[0], i[2], i[3]);
+                };
+                mark(&mut s, 0.0, 0.0, 0.02, h.z * 0.8);
+                for (half, n) in [(1.0f32, k % 3 + 1), (-1.0, (k * 2 + 1) % 3 + 1)] {
+                    for d in 0..n {
+                        let off = d as f32 - (n - 1) as f32 / 2.0;
+                        mark(&mut s, half * h.y * 0.5 + off * 0.17, off * 0.17, 0.05, 0.05);
+                    }
+                }
+            }
+            s.shiny(0.35)
+        }),
+        (Stuff::Plank, Solid::Box(h)) => {
+            let mut s = cuboid(-h, h, wood);
+            for x in [-0.9f32, 0.9] {
+                let (a, b) = (vec3(x * h.x - 0.03, -h.y - 0.004, -h.z), vec3(x * h.x + 0.03, h.y + 0.004, h.z));
+                s.append(&cuboid(a, b, dark), Mat4::IDENTITY);
+            }
+            one(s)
+        }
+        (Stuff::Pin, Solid::Cylinder(h, r)) => {
+            // Its outline turned round: foot, belly, neck, head.
+            let line = [
+                (-1.0, 0.6),
+                (-0.75, 0.88),
+                (-0.4, 1.0),
+                (0.05, 0.74),
+                (0.32, 0.42),
+                (0.48, 0.38),
+                (0.68, 0.55),
+                (0.86, 0.5),
+                (1.0, 0.0),
+            ];
+            let mut s = Shape::default();
+            for (k, w) in line.windows(2).enumerate() {
+                let c = if k == 4 { Color::new(0.9, 0.16, 0.18, 1.0) } else { WHITE };
+                let ((y0, a), (y1, b)) = (w[0], w[1]);
+                s.append(&cylinder(Vec3::ZERO, y0 * h, y1 * h, a * r, b * r, 14, c), Mat4::IDENTITY);
+            }
+            one(s.shiny(0.6))
+        }
+        (Stuff::Cat, Solid::Box(h)) => {
+            let mut s = cuboid(-h, h, WHITE);
+            for uv in &mut s.uv {
+                uv.y = 1.0 - uv.y;
+            }
+            vec![s.shiny(0.2).meshes(Some(&crate::ui::cat::texture()))]
+        }
+        _ => one(cuboid(Vec3::splat(-0.5), Vec3::splat(0.5), wood)),
     }
 }

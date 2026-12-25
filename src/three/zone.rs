@@ -3,9 +3,10 @@
 //! dash panels, lines of rings, badniks, trees, and piles of crates and
 //! barrels to knock over.
 
-use super::gfx::{cuboid, cylinder, sphere, Shape};
-use super::phys::Solid;
-use super::world::{Badnik, BadnikKind, Loop, Maker, Panel, Skin, Spring, Stretch};
+use super::gfx::{cuboid, cylinder, Shape};
+use super::sandbox::Stuff;
+use super::scenery::{flower, palm, tuft, Dice};
+use super::world::{Badnik, BadnikKind, Loop, Maker, Panel, Put, Skin, Spring, Stretch};
 use macroquad::prelude::*;
 
 /// Cells across, metres a cell.
@@ -45,6 +46,22 @@ pub fn height(seed: u32, x: f32, z: f32) -> f32 {
     let edge = (x.min(z).min(SIZE - x).min(SIZE - z) / 40.0).clamp(0.0, 1.0);
     let wall = (1.0 - smooth(edge)) * 70.0;
     noise(seed, x, z) * flat + wall
+}
+
+/// The height of the drawn ground at (x, z): it is flat between the points
+/// of its grid (two triangles a cell).
+fn ground_at(h: &impl Fn(f32, f32) -> f32, x: f32, z: f32) -> f32 {
+    let (i, j) = ((z / CELL).floor(), (x / CELL).floor());
+    let (u, v) = (x / CELL - j, z / CELL - i);
+    let p = |di: f32, dj: f32| h((j + dj) * CELL, (i + di) * CELL);
+    let (a, d) = (p(0.0, 0.0), p(1.0, 1.0));
+    if u > v {
+        let b = p(0.0, 1.0);
+        a + (b - a) * u + (d - b) * v
+    } else {
+        let c = p(1.0, 0.0);
+        a + (c - a) * v + (d - c) * u
+    }
 }
 
 fn smooth(t: f32) -> f32 {
@@ -87,7 +104,7 @@ pub fn loop_shape(start: Vec3, forward: Vec3, radius: f32, width: f32, shift: f3
 }
 
 /// A ramp (a wedge) at `at` going up along `dir`.
-fn ramp(at: Vec3, dir: Vec3, len: f32, rise: f32, width: f32) -> Shape {
+pub fn ramp(at: Vec3, dir: Vec3, len: f32, rise: f32, width: f32) -> Shape {
     let side = dir.cross(Vec3::Y).normalize() * width / 2.0;
     let mut s = Shape::default();
     let a = at - side;
@@ -102,21 +119,6 @@ fn ramp(at: Vec3, dir: Vec3, len: f32, rise: f32, width: f32) -> Shape {
     s.quad([a - Vec3::Y * 0.5, f, d, a], uv, WHITE);
     s.quad([b, c, e, b - Vec3::Y * 0.5], uv, WHITE);
     s
-}
-
-/// A palm-ish tree: a trunk and a crown of leaves.
-fn tree(at: Vec3, h: f32) -> (Shape, Shape) {
-    let trunk = cylinder(at, -0.5, h, 0.45, 0.3, 8, Color::new(0.55, 0.36, 0.2, 1.0));
-    let mut leaves = Shape::default();
-    for k in 0..7 {
-        let a = k as f32 / 7.0 * std::f32::consts::TAU;
-        let dir = vec3(a.cos(), -0.35, a.sin());
-        let leaf = sphere(Vec3::ZERO, vec3(2.0, 0.15, 0.6), 4, 8, Color::new(0.2, 0.62, 0.22, 1.0));
-        let q = Quat::from_rotation_arc(Vec3::X, dir.normalize());
-        leaves.append(&leaf, Mat4::from_rotation_translation(q, at + Vec3::Y * h + dir * 1.6));
-    }
-    leaves.append(&sphere(at + Vec3::Y * h, Vec3::splat(0.6), 5, 8, Color::new(0.25, 0.55, 0.2, 1.0)), Mat4::IDENTITY);
-    (trunk, leaves)
 }
 
 impl Maker for Zone {
@@ -162,6 +164,30 @@ impl Maker for Zone {
                     }
                 }
                 st.ground.push((g, Skin::Grass));
+                // Grass and flowers on it (not on the track, nor on the steep).
+                let mut small = Shape::default();
+                let mut dice = Dice((ci * 97 + cj + 1) as u32 * 7919);
+                for _ in 0..150 {
+                    let x = (cj as f32 + dice.roll() * CHUNK as f32) * CELL;
+                    let z = (ci as f32 + dice.roll() * CHUNK as f32) * CELL;
+                    let y = h(x, z);
+                    let up = vec3(h(x - 1.0, z) - h(x + 1.0, z), 2.0, h(x, z - 1.0) - h(x, z + 1.0)).normalize();
+                    let track = (x - SIZE / 2.0).abs() < 41.0 && (-5.0..13.0).contains(&(z - SIZE / 2.0));
+                    if track || up.y < 0.85 || y > 25.0 {
+                        continue;
+                    }
+                    // On the ground as it is drawn: flat between its points.
+                    let at = vec3(x, ground_at(&h, x, z), z);
+                    if dice.roll() < 0.8 {
+                        let size = dice.between(0.35, 0.75);
+                        tuft(&mut small, at, up, size, &mut dice);
+                    } else {
+                        flower(&mut small, at, up, &mut dice);
+                    }
+                }
+                if !small.tris.is_empty() {
+                    st.decor.push((small, Skin::Tuft));
+                }
             }
         }
         let c = SIZE / 2.0;
@@ -257,7 +283,7 @@ impl Maker for Zone {
             if (vec2(x, z) - vec2(c, c)).length() < 45.0 {
                 continue;
             }
-            let (trunk, leaves) = tree(base(x, z), 5.0 + next() * 3.0);
+            let (trunk, leaves) = palm(base(x, z), 5.0 + next() * 3.0, &mut Dice((next() * 9999.0) as u32 + 1));
             st.ground.push((trunk, Skin::Plain));
             st.decor.push((leaves, Skin::Plain));
         }
@@ -269,14 +295,17 @@ impl Maker for Zone {
                     h(c - 10.0, c - 12.0) + 0.5 + y as f32 * 1.0,
                     c - 12.0,
                 );
-                st.things.push((Solid::Box(Vec3::splat(0.5)), p));
+                st.things.push(Put { stuff: Stuff::Crate, at: p, turn: 0.0, size: 1.0 });
             }
         }
         for k in 0..6 {
             let p = vec3(c - 5.0 + (k % 3) as f32 * 1.0, h(c - 5.0, c + 14.0) + 0.6 + (k / 3) as f32 * 1.1, c + 14.0);
-            st.things.push((Solid::Cylinder(0.5, 0.4), p));
+            st.things.push(Put { stuff: Stuff::Barrel, at: p, turn: 0.0, size: 1.0 });
         }
-        st.things.push((Solid::Ball(1.2), vec3(c - 20.0, h(c - 20.0, c + 6.0) + 3.0, c + 6.0)));
+        let at = vec3(c - 20.0, h(c - 20.0, c + 6.0) + 3.0, c + 6.0);
+        st.things.push(Put { stuff: Stuff::Ball, at, turn: 0.0, size: 2.4 });
+        let at = vec3(c - 24.0, h(c - 24.0, c - 8.0) + 0.62, c - 8.0);
+        st.things.push(Put { stuff: Stuff::Cat, at, turn: 0.5, size: 1.0 });
         Some(st)
     }
 }

@@ -48,6 +48,17 @@ pub enum Solid {
     Cylinder(f32, f32),
 }
 
+/// What a thing is made of.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Matter {
+    pub density: f32,
+    pub friction: f32,
+    pub bounce: f32,
+}
+
+/// Gravity (m/s²): stronger than the Earth's, as in the 2D game.
+const FALL: f32 = -9.81 * 2.2;
+
 impl Default for Phys {
     fn default() -> Self {
         Self::new()
@@ -69,7 +80,7 @@ impl Phys {
             ccd: CCDSolver::new(),
             query: QueryPipeline::new(),
             params,
-            gravity: vector![0.0, -9.81 * 2.2, 0.0],
+            gravity: vector![0.0, FALL, 0.0],
         }
     }
 
@@ -105,9 +116,15 @@ impl Phys {
     }
 
     /// Something that moves: a solid at `at`, going at `vel`.
+    #[cfg(test)]
     pub fn add_body(&mut self, solid: Solid, at: Vec3, vel: Vec3, density: f32) -> RigidBodyHandle {
+        self.add_thing(solid, at, 0.0, vel, Matter { density, friction: 0.7, bounce: 0.25 })
+    }
+
+    /// The same, turned by `turn` (about y), made of `matter`.
+    pub fn add_thing(&mut self, solid: Solid, at: Vec3, turn: f32, vel: Vec3, matter: Matter) -> RigidBodyHandle {
         let body = RigidBodyBuilder::dynamic()
-            .translation(v(at))
+            .position(Isometry::new(v(at), vector![0.0, turn, 0.0]))
             .linvel(v(vel))
             .angvel(vector![vel.z * 0.3, 0.0, -vel.x * 0.3])
             .ccd_enabled(true)
@@ -118,7 +135,7 @@ impl Phys {
             Solid::Ball(r) => ColliderBuilder::ball(r),
             Solid::Cylinder(half, r) => ColliderBuilder::cylinder(half, r),
         };
-        let c = shape.density(density).friction(0.7).restitution(0.25).build();
+        let c = shape.density(matter.density).friction(matter.friction).restitution(matter.bounce).build();
         self.colliders.insert_with_parent(c, h, &mut self.bodies);
         h
     }
@@ -133,9 +150,69 @@ impl Phys {
         Some((to_vec3(body.translation()), *body.rotation()))
     }
 
-    #[cfg(test)]
-    pub fn velocity(&self, b: RigidBodyHandle) -> Vec3 {
-        self.bodies.get(b).map_or(Vec3::ZERO, |b| to_vec3(b.linvel()))
+    /// How fast a body goes (m/s).
+    pub fn velocity(&self, b: RigidBodyHandle) -> Option<Vec3> {
+        self.bodies.get(b).map(|b| to_vec3(b.linvel()))
+    }
+
+    /// Gravity at `k` times the usual (everything wakes to feel it).
+    pub fn set_gravity(&mut self, k: f32) {
+        self.gravity = vector![0.0, FALL * k, 0.0];
+        for (_, b) in self.bodies.iter_mut() {
+            b.wake_up(true);
+        }
+    }
+
+    /// The point of a body that is at `p` now, to hold it by.
+    pub fn grip(&self, b: RigidBodyHandle, p: Vec3) -> Option<Vec3> {
+        let q = self.bodies.get(b)?.position().inverse_transform_point(&point![p.x, p.y, p.z]);
+        Some(vec3(q.x, q.y, q.z))
+    }
+
+    /// Where the point `grip` of a body is now.
+    pub fn gripped(&self, b: RigidBodyHandle, grip: Vec3) -> Option<Vec3> {
+        let q = self.bodies.get(b)?.position() * point![grip.x, grip.y, grip.z];
+        Some(vec3(q.x, q.y, q.z))
+    }
+
+    /// Pull a body by its point `grip` towards `to` (it swings from it, and
+    /// keeps its speed when it is let go).
+    pub fn pull(&mut self, b: RigidBodyHandle, grip: Vec3, to: Vec3) {
+        let Some(at) = self.gripped(b, grip) else { return };
+        let Some(body) = self.bodies.get_mut(b) else { return };
+        let p = point![at.x, at.y, at.z];
+        let want = ((to - at) * 13.0).clamp_length_max(34.0);
+        let change = want - to_vec3(&body.velocity_at_point(&p));
+        body.apply_impulse_at_point(v(change * body.mass() * 0.25), p, true);
+        // Its own weight is carried, and it calms down.
+        let w = body.angvel() * 0.93;
+        body.set_angvel(w, true);
+        body.apply_impulse(-self.gravity * body.mass() / 60.0, true);
+    }
+
+    /// Move a body, by its point `grip`, right to `to` (time standing still).
+    pub fn carry(&mut self, b: RigidBodyHandle, grip: Vec3, to: Vec3) {
+        let Some(at) = self.gripped(b, grip) else { return };
+        let Some(body) = self.bodies.get_mut(b) else { return };
+        let t = body.translation() + v(to - at);
+        body.set_translation(t, true);
+        body.set_linvel(vector![0.0, 0.0, 0.0], true);
+        body.set_angvel(vector![0.0, 0.0, 0.0], true);
+    }
+
+    /// Weigh `k` times as much.
+    pub fn heavier(&mut self, b: RigidBodyHandle, k: f32) {
+        let Some(c) = self.bodies.get(b).and_then(|b| b.colliders().first().copied()) else { return };
+        if let Some(c) = self.colliders.get_mut(c) {
+            let d = c.density();
+            c.set_density(d * k);
+        }
+    }
+
+    /// Rays see things where they were just carried to.
+    pub fn settle(&mut self) {
+        self.bodies.propagate_modified_body_positions_to_colliders(&mut self.colliders);
+        self.query.update(&self.colliders);
     }
 
     /// A push (impulse, kg·m/s) on a body at a point.
@@ -258,7 +335,8 @@ mod tests {
         // A blast throws it.
         p.blast(vec3(0.0, 0.2, -1.0), 5.0, 8.0);
         p.step();
-        assert!(p.velocity(b).z > 1.0 && p.velocity(b).y > 0.5);
+        let v = p.velocity(b).unwrap();
+        assert!(v.z > 1.0 && v.y > 0.5);
         assert_eq!(p.moving(), 1);
         p.remove_body(b);
         assert_eq!(p.moving(), 0);

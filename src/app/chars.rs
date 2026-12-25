@@ -1179,7 +1179,7 @@ impl App {
         let character = self.s.character;
         if three {
             self.s.character = c;
-            self.play_3d(true);
+            self.play_3d(crate::three::Place::Zone);
             if self.three.is_none() {
                 self.s.character = character;
                 return;

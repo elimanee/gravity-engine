@@ -53,7 +53,8 @@ pub fn game_conf() -> Conf {
 }
 
 /// The game, from the command line's arguments: `gravity_engine
-/// [--no-title] [--benchmark] [--act=N] [--special-stage=N] [--3d[=run|zone]]
+/// [--no-title] [--benchmark] [--act=N] [--special-stage=N]
+/// [--3d[=run|zone|sandbox]]
 /// [FILES…]`; files may be images, audio (tracker modules, mp3/flac/ogg/…,
 /// .pls playlists) or `.gscene` scenes.
 pub async fn run_game() {
@@ -77,19 +78,26 @@ pub async fn run_game() {
             a if a.starts_with("--special-stage=") => {
                 special = a[16..].parse::<usize>().ok().and_then(|n| n.checked_sub(1));
             }
-            // Straight into the 3D mode: the endless run or the open zone.
-            "--3d" | "--3d=run" => three = Some(false),
-            "--3d=zone" => three = Some(true),
+            // Straight into the 3D mode: the endless run, the open zone or
+            // the sandbox (on one of its scenes).
+            "--3d" | "--3d=run" => three = Some(three::Place::Run),
+            "--3d=zone" => three = Some(three::Place::Zone),
+            a if a.starts_with("--3d=sandbox") => {
+                let scene = a.strip_prefix("--3d=sandbox:").and_then(|n| n.parse::<usize>().ok()).unwrap_or(1);
+                let all = three::sandbox::Scene::ALL;
+                three = Some(three::Place::Sandbox(all[scene.clamp(1, all.len()) - 1]));
+            }
             // The studio's editors: the studio is opened on them.
             a if app::studio_arg(a).is_some() => studio = app::studio_arg(a),
             "-h" | "--help" => {
                 println!(
                     "usage: gravity_engine [--no-title] [--benchmark] [--act=N] [--special-stage=N] \
-                     [--3d[=run|zone]] [FILES…]\n\n  \
+                     [--3d[=run|zone|sandbox]] [FILES…]\n\n  \
                      --benchmark        run stress scenes, print frame times and quit\n  \
                      --act=N            play Sonic act N (1-7)\n  \
                      --special-stage=N  play special stage N (1-7)\n  \
-                     --3d[=run|zone]    play the 3D mode: the endless run or the open zone\n\n\
+                     --3d[=run|zone]    play the 3D mode: the endless run or the open zone\n  \
+                     --3d=sandbox[:N]   the 3D sandbox, on its scene N (1-5)\n\n\
                      The character editor and the sprite region editor are in the studio\n\
                      (gravity_studio --help). Press F1 in the app for controls."
                 );
@@ -120,8 +128,8 @@ pub async fn run_game() {
     if let Some(i) = special {
         app.play_special(i);
     }
-    if let Some(zone) = three {
-        app.play_3d(zone);
+    if let Some(place) = three {
+        app.play_3d(place);
     }
     if let Some(start) = studio {
         app.open_studio(start);
