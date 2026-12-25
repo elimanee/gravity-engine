@@ -424,6 +424,52 @@ mod tests {
     }
 
     #[test]
+    fn a_blast_at_its_foot_brings_the_tower_down() {
+        let mut w = open(Scene::Tower);
+        // Long enough for it to fall asleep.
+        wait(&mut w, 8.0);
+        let eye = vec3(6.0, 5.0, 22.0);
+        let foot = vec3(0.5, 0.0, 4.0);
+        w.view = Mat4::perspective_rh_gl(1.0, 1.0, 0.1, 200.0) * Mat4::look_at_rh(eye, foot, Vec3::Y);
+        w.step(Input { pointer: Some(Vec2::ZERO), blast: true, ..Input::default() });
+        wait(&mut w, 5.0);
+        let high = places(&w).iter().filter(|p| p.1.y > 6.0).count();
+        assert!(high < 5, "{high} things are still up there");
+    }
+
+    #[test]
+    fn a_steel_ball_sent_down_the_lane_knocks_the_skittles_over() {
+        // Sent off with F, or let go of with a flick up.
+        for flick in [false, true] {
+            let mut w = open(Scene::Bowling);
+            wait(&mut w, 0.5);
+            // From behind the balls, over the middle one.
+            let middle = vec3(-4.0, 0.6, 16.5);
+            let eye = vec3(-4.0, 3.4, 23.0);
+            w.free = crate::three::hands::Free::new(eye, middle);
+            w.view = Mat4::perspective_rh_gl(1.0, 1.0, 0.1, 200.0) * Mat4::look_at_rh(eye, middle, Vec3::Y);
+            let hold = |y: f32| Input { pointer: Some(vec2(0.0, y)), grab: true, ..Input::default() };
+            w.step(Input { grab_pressed: true, ..hold(0.0) });
+            assert!(w.held.is_some());
+            if flick {
+                for k in 0..8 {
+                    w.step(hold(k as f32 * 0.05));
+                }
+                w.step(Input { grab: false, ..hold(0.4) });
+            } else {
+                for _ in 0..20 {
+                    w.step(hold(0.28));
+                }
+                w.step(Input { fire: true, ..hold(0.28) });
+            }
+            assert!(w.held.is_none());
+            wait(&mut w, 5.0);
+            let down = places(&w).iter().filter(|p| p.0 == Stuff::Pin && p.2 < 0.7).count();
+            assert!(down >= 4, "flick {flick}: only {down} skittles fell");
+        }
+    }
+
+    #[test]
     fn things_are_put_down_grabbed_thrown_and_taken_away() {
         let mut w = open(Scene::Empty);
         // Looking straight down at the floor from ten metres up.

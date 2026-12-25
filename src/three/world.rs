@@ -432,6 +432,9 @@ pub struct World3 {
     /// What the pointer holds and is on; what it puts down, how big.
     pub(super) held: Option<Held>,
     pub(super) pointed: Option<Pointed>,
+    /// How fast the pointer goes (screens a second), and where it was.
+    pub(super) swipe: Vec2,
+    pub(super) swiped: Vec2,
     pub chosen: Stuff,
     pub(super) size: f32,
     pub(super) hues: u32,
@@ -550,6 +553,8 @@ impl World3 {
             view: Mat4::IDENTITY,
             held: None,
             pointed: None,
+            swipe: Vec2::ZERO,
+            swiped: Vec2::ZERO,
             chosen: Stuff::Crate,
             size: 1.0,
             hues: 0,
@@ -774,8 +779,10 @@ impl World3 {
                     self.phys.ray(from, ahead, 60.0).map_or(from + ahead * 12.0, |h| h.point)
                 }
             };
-            self.phys.blast(at, 8.0, 16.0);
-            self.fx.burst(at, 2.6);
+            // (Bigger with nobody near it: enough to bring a tower down.)
+            let (reach, strength, size) = if self.him { (8.0, 16.0, 2.6) } else { (11.0, 34.0, 3.6) };
+            self.phys.blast(at, reach, strength);
+            self.fx.burst(at, size);
             self.noises.push(Noise::Boom);
         }
         if self.frozen {

@@ -112,6 +112,7 @@ impl World3 {
         let Some(p) = input.pointer else {
             self.pointed = None;
             self.held = None;
+            self.swipe = Vec2::ZERO;
             return;
         };
         let (from, dir) = self.sight(p);
@@ -143,8 +144,23 @@ impl World3 {
             let on = hit.map_or(from + dir * 12.0, |h| h.point);
             self.put(self.chosen, on + Vec3::Y * (3.0 + self.size), self.free.yaw, self.size, Vec3::ZERO);
         }
+        // How fast the pointer goes (screens a second), smoothed.
+        self.swipe += ((p - self.swiped) * 60.0 - self.swipe) * 0.35;
+        self.swiped = p;
         if !input.grab {
+            // Let go of on the way up: thrown ahead, not only up.
+            if let Some(h) = self.held.take().filter(|_| !self.frozen) {
+                let away = vec3(dir.x, 0.0, dir.z).normalize_or_zero();
+                let k = ((self.swipe.y - 0.8) * 7.0).clamp(0.0, 24.0);
+                self.phys.launch(h.body, away * k, false);
+            }
+        }
+        if let (Some(h), true) = (self.held, input.fire) {
+            // Sent off where the pointer is.
             self.held = None;
+            self.phys.launch(h.body, dir * 30.0, true);
+            self.noises.push(Noise::Shot);
+            return;
         }
         if let Some(mut h) = self.held {
             h.dist = (h.dist * (1.0 + input.zoom * 0.12)).clamp(1.5, 60.0);

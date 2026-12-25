@@ -190,6 +190,14 @@ impl Phys {
         body.apply_impulse(-self.gravity * body.mass() / 60.0, true);
     }
 
+    /// Send a body off: `vel` (m/s) added to how it goes, or instead of it.
+    pub fn launch(&mut self, b: RigidBodyHandle, vel: Vec3, instead: bool) {
+        if let Some(body) = self.bodies.get_mut(b) {
+            let on = if instead { v(vel) } else { body.linvel() + v(vel) };
+            body.set_linvel(on, true);
+        }
+    }
+
     /// Move a body, by its point `grip`, right to `to` (time standing still).
     pub fn carry(&mut self, b: RigidBodyHandle, grip: Vec3, to: Vec3) {
         let Some(at) = self.gripped(b, grip) else { return };
