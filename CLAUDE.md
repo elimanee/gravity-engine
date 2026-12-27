@@ -75,6 +75,10 @@ DISPLAY=:99 xdotool key e            # …drive it
 DISPLAY=:99 import -window root shot.png
 ```
 
+If everything dies at the start with *Illegal instruction*, it is the software
+renderer (llvmpipe) on that machine's processor, not the game: set
+`GALLIUM_OVERRIDE_CPU_CAPS=avx`.
+
 Shortcuts: `--no-title`, `--act=N` (1–7), `--special-stage=N`,
 `--3d=run` / `--3d=zone` / `--3d=sandbox[:1-5]`, `--benchmark`, `--verify-challenges`; the studio:
 `target/debug/gravity_studio --characters` or

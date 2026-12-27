@@ -6,6 +6,8 @@ described on the [releases page](https://github.com/elimanee/gravity-engine/rele
 
 ## [Unreleased]
 
+## [3.7.0]
+
 ### Added
 - **TuturuFR's cat**, from [tuturufr.com](https://tuturufr.com), signs both programs: on its red tile in the corner of the title screen and on the studio's first page, where it blinks, and hops, says something and meows when clicked, as on the site; beside the help's title (`F1`); and as the icon of both windows and of the web version's tab
 - **The 3D sandbox** (Library → the new **3D** tab, or `--3d=sandbox`): the 3D mode **without Sonic**. A tiled floor over the sea at dusk, and nobody on it: the camera flies about (`WASD`, `E` / `Q` up and down, right-drag to look, `Shift` faster) and the mouse does the rest. Drag a thing to **grab it, carry it and throw it** (a flick up throws it ahead, the wheel brings it nearer or further, `F` sends it off where the pointer is); click the floor to put down what is chosen in the row at the bottom (`1` – `9`: crate, ball, barrel, domino, plank, beach ball, steel ball, skittle, and a **block with TuturuFR's cat** on it, which meows), `+` / `−` to make it bigger or smaller, `X` or `Delete` to take one away. With nothing held `F` **fires a ball**, `B` blasts where the pointer is, `Space` **stops time** (things can be placed in the air, then let go), `G` changes the **gravity** (Earth, Moon, none, upwards). Five scenes: *Playground* (crates, dominoes, a ramp, a seesaw), *Dominoes* (a spiral of over two hundred), *Bowling*, *Tower* and *Empty floor*; `R` starts one over, `T` goes to the next. Things knock against each other out loud
@@ -30,6 +32,12 @@ described on the [releases page](https://github.com/elimanee/gravity-engine/rele
 - The first message at the top of the window was cut by its edge
 - Labels no longer run past their buttons; the studio's cards show their whole text; `▶` on a sound no file plays says so instead of doing nothing; in a narrow window, the 3D mode's hint and pause text fit, and the hint no longer covers the speed
 - The tool's options are put away while the shape spawner is open (they were under it)
+
+### Downloads
+- `gravity_engine-linux-x86_64` — the game for Linux (glibc 2.35 or newer; needs `libopenmpt` and the usual X11 / ALSA libraries)
+- `gravity_studio-linux-x86_64` — the studio for Linux: keep it beside the game, which opens it from its buttons
+- `gravity_engine-windows-x86_64.zip` — Windows build: unzip and run `gravity_engine.exe`, or `gravity_studio.exe` for the studio (keep the DLLs next to them)
+- The version to play in the browser (https://elimanee.github.io/gravity-engine/) is still 3.5 as this one comes out
 
 ## [3.6.0]
 

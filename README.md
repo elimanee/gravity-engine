@@ -4,7 +4,7 @@ A 2D physics sandbox built with Rust, [macroquad](https://github.com/not-fl3/mac
 
 ![Rust](https://img.shields.io/badge/Rust-2021-orange?logo=rust)
 ![Static Badge](https://img.shields.io/badge/Claude-yes-green?logo=claude)
-![Version](https://img.shields.io/badge/version-3.6-8b78ff)
+![Version](https://img.shields.io/badge/version-3.7-8b78ff)
 
 **[Play it in your browser](https://elimanee.github.io/gravity-engine/)**, or [download it](#download) for Linux and Windows.
 
@@ -16,15 +16,23 @@ The cat in the corner is the one of [tuturufr.com](https://tuturufr.com), its au
 |---|---|---|
 | ![Sandbox](docs/screenshots/sandbox.png) | ![Settings](docs/screenshots/settings.png) | ![Tools](docs/screenshots/tools.png) |
 
+## What's new in 3.7: the 3D sandbox, shadows, and a cat
+
+![The 3D sandbox at dusk: a spiral of coloured dominoes on a tiled floor, the outer turns already fallen, the wave of them going round, a block with a cat's face in the middle; below, the row of things to put down](docs/screenshots/3d-sandbox.png)
+
+- **The 3D sandbox** (Library → *3D*, or `--3d=sandbox`): 3D **without Sonic**. Fly about, **grab things with the mouse and throw them**, put down crates, balls, barrels, dominoes, planks, beach balls, steel balls, skittles and cat blocks, fire balls, blow things up, **stop time**, change the **gravity**. Five scenes to start from: a playground, a spiral of dominoes, bowling, a tower, an empty floor. `O` brings in **the character you play**, and takes them out again; it does in the 3D zone too, to fly over it.
+- **The 3D worlds look better**: the **sun casts shadows** of everything (`H` turns them off and on; they are dropped by themselves on a computer too slow for them), a sea with waves that glitter, islands, grass, flowers and palms, dust, sparks, smoke, and wind streaking past at speed. The camera can be **tilted and brought closer** (right-drag, the wheel, a controller's right stick).
+- **TuturuFR's cat**, from [tuturufr.com](https://tuturufr.com), signs both programs: on the title screen, the studio's first page, the help and the windows' icon. Click it. There is a block with it on in the 3D sandbox too.
+- **The studio and the game's panels fit any window**, whole in a small one and bigger in a large one, and the studio's **Sounds** page has a list to choose from, where your files can be dropped.
+- `Esc` in an act opens the library **with the act waiting** behind it; in the sandbox it asks to be pressed twice before it quits.
+- Fixed: a jump that sometimes did nothing in 3D on screens faster than 60 Hz, and the character falling through the ground when the window was resized during an act.
+
 ## What's new in 3.6: the 3D mode, characters of your own and mechanisms
 
 | The endless 3D run | The 3D zone |
 |---|---|
 | ![Sonic, built from simple shapes, running on a green checkered road over the sea, his shadow beside him, through a line of rings; flowers and grass along the edges, two badniks and a loop ahead](docs/screenshots/3d-run.png) | ![Sonic and his shadow on an earth track in green hills, a block with a cat on it, a stack of crates and a big ball beside it, a loop with its shadow, a platform and palm trees beyond](docs/screenshots/3d-zone.png) |
 
-![The 3D sandbox at dusk: a spiral of coloured dominoes on a tiled floor, the outer turns already fallen, the wave of them going round, a block with a cat's face in the middle; below, the row of things to put down](docs/screenshots/3d-sandbox.png)
-
-- **The 3D sandbox** (Library → *3D*, or `--3d=sandbox`): 3D **without Sonic**. Fly about, **grab things with the mouse and throw them**, put down crates, balls, barrels, dominoes, planks, beach balls, steel balls, skittles and cat blocks, fire balls, blow things up, **stop time**, change the **gravity**. Five scenes to start from: a playground, a spiral of dominoes, bowling, a tower, an empty floor. `O` brings in **the character you play**, and takes them out again; it does in the 3D zone too, to fly over it.
 - **Sonic in 3D** (Library → *3D* or *Sonic* → *3D run* or *3D zone*, or `--3d=run` / `--3d=zone`), with the 2D game's physics carried over: the same acceleration, braking, friction, jump, rolling and spin dash, slopes that speed him up and slow him down, and the momentum rules (holding the way he goes keeps his speed over jumps and rolls). He runs along whatever is under his feet, **round loops and up walls** when he is fast enough, and turns smoothly so a bend keeps his speed. The camera follows him, and stands off to the side of a loop to show him all the way round. Every character plays, with their own move (Tails flies, Knuckles glides, Amy swings her hammer, Sonic.exe teleports).
 - **The 3D run**: an endless road over the sea, **a new one every run**, made as you go. It bends, climbs, dips and leans into its bends, with ramps over gaps, loops (coming out beside the way in), springs up to a higher road, dash panels, lines of rings and badniks. Holding forward alone follows the road; steer to pick up rings and dodge. Fall off and the run is over; your record is kept.
 - **The 3D zone**: green hills to roam freely, ringed by mountains, with a loop, ramps, platforms reached by springs, rings, badniks and trees, and **things to knock over**: a stack of crates, barrels and a big ball (3D physics with rapier3d). `N` drops another, `B` blows up everything near.
