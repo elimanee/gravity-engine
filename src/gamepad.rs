@@ -29,6 +29,9 @@ pub struct State {
     pub ly: f32,
     pub dx: f32,
     pub dy: f32,
+    /// The right stick.
+    pub rx: f32,
+    pub ry: f32,
     buttons: u16,
 }
 
@@ -182,6 +185,8 @@ mod backend {
             match number {
                 0 => state.lx = v,
                 1 => state.ly = v,
+                3 => state.rx = v,
+                4 => state.ry = v,
                 6 => state.dx = v,
                 7 => state.dy = v,
                 _ => {}
@@ -260,6 +265,8 @@ mod backend {
             let axis = |v: i16| (v as f32 / 32767.0).clamp(-1.0, 1.0);
             state.lx = axis(g.sThumbLX);
             state.ly = -axis(g.sThumbLY);
+            state.rx = axis(g.sThumbRX);
+            state.ry = -axis(g.sThumbRY);
             state.dx = flag(XINPUT_GAMEPAD_DPAD_RIGHT) as i32 as f32 - flag(XINPUT_GAMEPAD_DPAD_LEFT) as i32 as f32;
             state.dy = flag(XINPUT_GAMEPAD_DPAD_DOWN) as i32 as f32 - flag(XINPUT_GAMEPAD_DPAD_UP) as i32 as f32;
             for (b, f) in [

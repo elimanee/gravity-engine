@@ -116,9 +116,9 @@ impl Camera {
         self.clamp(screen);
     }
 
-    /// Move the view `dx` world pixels to the left (the world shifted).
-    pub fn shift(&mut self, dx: f32) {
-        self.center.x -= dx;
+    /// Move the view by `-d` world pixels (the world shifted).
+    pub fn shift(&mut self, d: Vec2) {
+        self.center -= d;
     }
 
     /// Glide towards `target` (world px) by the fraction `k`.

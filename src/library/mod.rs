@@ -10,6 +10,7 @@ pub mod challenges;
 pub mod custom;
 pub mod examples;
 pub mod levels;
+pub mod procedural;
 
 use crate::config::PPM;
 use crate::drawing;
@@ -91,6 +92,11 @@ impl Builder {
         Builder { dx: 0.0, dy: 0.0, bottom: ah, ..Builder::new(DESIGN_W, ah) }
     }
 
+    /// Design pixels → world pixels.
+    pub fn to_world(&self, x: f32, y: f32) -> macroquad::prelude::Vec2 {
+        macroquad::prelude::vec2(x + self.dx, y + self.dy)
+    }
+
     /// Design pixels → physics metres.
     fn phys(&self, x: f32, y: f32) -> [f32; 2] {
         [(x + self.dx) / PPM, (self.sh - (y + self.dy)) / PPM]
@@ -159,7 +165,7 @@ impl Builder {
         let [ax, ay] = self.phys(pa.0, pa.1);
         let [bx, by] = self.phys(pb.0, pb.1);
         let length = ((ax - bx).powi(2) + (ay - by).powi(2)).sqrt().max(0.05);
-        self.scene.links.push(SceneLink { kind, a, b, la, lb, length, speed, drive: false });
+        self.scene.links.push(SceneLink { kind, a, b, la, lb, length, speed, drive: false, channel: None });
     }
 
     /// A zone over the design rectangle `(x0, y0, x1, y1)`.
@@ -191,6 +197,14 @@ impl Builder {
     pub fn drive_last(&mut self) {
         if let Some(l) = self.scene.links.last_mut() {
             l.drive = true;
+        }
+    }
+
+    /// The last link becomes a motor that turns on signal channel `c`.
+    pub fn signal_last(&mut self, c: u8) {
+        if let Some(l) = self.scene.links.last_mut() {
+            l.drive = true;
+            l.channel = Some(c);
         }
     }
 
@@ -362,13 +376,28 @@ impl Builder {
     /// Ground from x0 to x1 whose top rises `h` px in a smooth hump (made
     /// of pieces at most 600 px wide, so their sprites stay small).
     pub fn hill(&mut self, x0: f32, x1: f32, top: f32, h: f32, rgb: [u8; 3], edge: [u8; 3]) {
+        self.terrain(x0, x1, top, top, h, rgb, edge);
+    }
+
+    /// Ground from x0 to x1 whose top goes smoothly from `y0` to `y1`,
+    /// rising `hump` px more in the middle.
+    #[allow(clippy::too_many_arguments)]
+    pub fn terrain(&mut self, x0: f32, x1: f32, y0: f32, y1: f32, hump: f32, rgb: [u8; 3], edge: [u8; 3]) {
         let n = ((x1 - x0) / 40.0).ceil().max(1.0) as usize;
         let surface: Vec<(f32, f32)> = (0..=n)
             .map(|i| {
                 let t = i as f32 / n as f32;
-                (x0 + (x1 - x0) * t, top - h * (std::f32::consts::PI * t).sin().powi(2))
+                let along = y0 + (y1 - y0) * t * t * (3.0 - 2.0 * t);
+                (x0 + (x1 - x0) * t, along - hump * (std::f32::consts::PI * t).sin().powi(2))
             })
             .collect();
+        self.surface(&surface, rgb, edge);
+    }
+
+    /// Ground under the line through `surface` (its top, left to right),
+    /// down to the bottom of the world, with a strip of `edge` along the
+    /// top: in pieces of 15 points, so their sprites stay small.
+    pub fn surface(&mut self, surface: &[(f32, f32)], rgb: [u8; 3], edge: [u8; 3]) {
         let m = Material { flammable: false, friction: 0.6, bounce: 0.05, ..Material::DEFAULT };
         for piece in
             surface.chunks(15).enumerate().map(|(k, c)| &surface[k * 15..(k * 15 + c.len() + 1).min(surface.len())])
@@ -470,7 +499,7 @@ impl Challenge {
     pub fn scene(&self, sw: f32, sh: f32) -> SceneFile {
         let mut b = Builder::new(sw, sh);
         (self.build)(&mut b);
-        b.scene
+        by_day(b.scene)
     }
 }
 
@@ -478,8 +507,16 @@ impl Example {
     pub fn scene(&self, sw: f32, sh: f32) -> SceneFile {
         let mut b = Builder::new(sw, sh);
         (self.build)(&mut b);
-        b.scene
+        by_day(b.scene)
     }
+}
+
+/// A built-in scene that says nothing of the night or the weather is by
+/// day and clear (not left as the scene before had them).
+fn by_day(mut sc: SceneFile) -> SceneFile {
+    sc.night.get_or_insert(false);
+    sc.weather.get_or_insert(crate::weather::Weather::Clear);
+    sc
 }
 
 /// The challenge ball: a pinned golden circle released by "Go".
@@ -504,6 +541,8 @@ mod tests {
         for e in examples::ALL {
             let sc = e.scene(1100.0, 720.0);
             assert!(!sc.objects.is_empty() || sc.endless, "{} is empty", e.name);
+            // Each says how the sky is: none takes the last one's night or rain.
+            assert!(sc.night.is_some() && sc.weather.is_some(), "{} sets its sky", e.name);
             let json = serde_json::to_string(&sc).unwrap();
             assert!(serde_json::from_str::<SceneFile>(&json).is_ok(), "{} round-trips", e.name);
         }
@@ -521,6 +560,7 @@ mod tests {
                 c.name
             );
             assert_eq!(sc.zones.iter().filter(|z| z.kind == ZoneKind::Goal).count(), 1, "{} has one goal", c.name);
+            assert!(sc.night.is_some() && sc.weather.is_some(), "{} sets its sky", c.name);
         }
     }
 

@@ -1,5 +1,6 @@
 //! Transient notifications and background job progress.
 
+use super::scale;
 use super::theme::*;
 use crate::net::FetchJob;
 use crate::util::approach;
@@ -77,6 +78,11 @@ impl Toasts {
         self.push(Kind::Error, t);
     }
 
+    /// How many are showing.
+    pub fn count(&self) -> usize {
+        self.items.len()
+    }
+
     pub fn update(&mut self, dt: f32) {
         for t in &mut self.items {
             t.age += dt;
@@ -85,7 +91,7 @@ impl Toasts {
     }
 
     pub fn draw(&mut self, top: f32, jobs: &[FetchJob], dt: f32) {
-        let sw = screen_width();
+        let sw = scale::width();
         let mut y = top + 8.0;
         let font = 13.0;
         let h = 32.0;
@@ -108,7 +114,7 @@ impl Toasts {
 
         for t in &mut self.items {
             let target = y;
-            t.y = if t.y < 0.0 { target - 10.0 } else { approach(t.y, target, 16.0, dt) };
+            t.y = if t.y < 0.0 { (target - 10.0).max(0.0) } else { approach(t.y, target, 16.0, dt) };
             let fade_in = (t.age / 0.18).min(1.0);
             let fade_out = ((t.life - t.age) / 0.4).min(1.0);
             let f = ease_out_cubic(fade_in.min(fade_out));

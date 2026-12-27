@@ -256,6 +256,14 @@ pub struct Shot {
     pub wave: bool,
 }
 
+/// Something the character threw (a move of theirs): it breaks the first
+/// badnik it meets.
+pub struct Thrown {
+    pub pos: Vec2,
+    pub vel: Vec2,
+    pub life: f32,
+}
+
 /// Air bubbles: small ones rise all the time, big ones can be breathed.
 pub struct Vent {
     pub pos: Vec2,
@@ -388,6 +396,8 @@ pub enum Effect {
     ExtraLife,
     Post(Vec2),
     Goal(Vec2),
+    /// The tally has counted the bonuses into the score.
+    Tallied,
     Cleared,
     Shot(Vec2),
     BombBlast(Vec2),
@@ -413,6 +423,9 @@ pub enum Effect {
     HunterCaught(Vec2),
     /// The giant ring opened at the goal.
     GiantRing(Vec2),
+    /// Something thrown hit this monitor (to be broken, by whoever has the
+    /// physics world).
+    MonitorShot(ColliderHandle),
     GameOver,
     /// Start the level again (after Game Over).
     Restart,
@@ -471,6 +484,7 @@ pub struct Game {
     pub spec: LevelSpec,
     pub enemies: Vec<Enemy>,
     pub shots: Vec<Shot>,
+    pub thrown: Vec<Thrown>,
     pub monitors: Vec<Monitor>,
     pub spikes: Vec<Spike>,
     pub posts: Vec<Post>,
@@ -522,6 +536,7 @@ impl Game {
             spec: spec.clone(),
             enemies: vec![],
             shots: vec![],
+            thrown: vec![],
             monitors: vec![],
             spikes: vec![],
             posts: spec.posts.iter().map(|&p| Post { pos: px(p), lit: None }).collect(),
@@ -652,14 +667,16 @@ impl Game {
         self.spikes = keep;
     }
 
-    /// Everything moved `dx` px to the left (infinite world).
-    pub fn shift(&mut self, dx: f32) {
-        let d = vec2(dx, 0.0);
+    /// Everything moved by `-d` px (the world's origin moved by `d`).
+    pub fn shift(&mut self, d: Vec2) {
         for e in &mut self.enemies {
             e.pos -= d;
             e.home -= d;
         }
         for s in &mut self.shots {
+            s.pos -= d;
+        }
+        for s in &mut self.thrown {
             s.pos -= d;
         }
         for m in &mut self.monitors {
@@ -686,7 +703,7 @@ impl Game {
         if let Some(h) = &mut self.hunter {
             h.pos -= d;
         }
-        self.things.shift(dx);
+        self.things.shift(d);
         if let Some(g) = &mut self.goal {
             *g -= d;
         }
@@ -694,6 +711,9 @@ impl Game {
             b.pos -= d;
             b.home -= d;
             b.anchor -= d;
+            if let Some(y) = &mut b.floor {
+                *y -= d.y;
+            }
         }
         if let Some((p, _)) = &mut self.checkpoint {
             *p -= d;
@@ -743,9 +763,9 @@ impl Game {
         sonic.attacking() || self.sturdy(sonic)
     }
 
-    /// Nothing hurts him (invincible or super).
+    /// Nothing hurts him (invincible, super, or in an insta-shield's flash).
     fn sturdy(&self, sonic: &Sonic) -> bool {
-        self.invincible > 0.0 || sonic.super_form
+        self.invincible > 0.0 || sonic.super_form || sonic.shielded()
     }
 
     /// Seconds of air left while the countdown shows (5 … 0 over his head).
@@ -767,6 +787,15 @@ impl Game {
 
     /// A broken monitor (Sonic's `Break` event on `collider`); its item.
     pub fn break_monitor(&mut self, world: &mut PhysWorld, collider: ColliderHandle, sonic: &mut Sonic) -> Vec<Effect> {
+        let out = self.open_monitor(world, collider);
+        if !out.is_empty() {
+            sonic.rebound();
+        }
+        out
+    }
+
+    /// A monitor broken (by Sonic, or by something he threw); its item.
+    pub fn open_monitor(&mut self, world: &mut PhysWorld, collider: ColliderHandle) -> Vec<Effect> {
         let Some(i) = self.monitors.iter().position(|m| m.collider == Some(collider)) else { return vec![] };
         let m = &mut self.monitors[i];
         if let Some(b) = m.body.take() {
@@ -776,7 +805,6 @@ impl Game {
         m.broken = Some(0.0);
         let (kind, at) = (m.kind, m.pos);
         self.score += 10;
-        sonic.rebound();
         let mut out = vec![Effect::Monitor(kind, at)];
         match kind {
             MonitorKind::Rings => out.extend(self.add_rings(10)),
@@ -791,9 +819,51 @@ impl Game {
         out
     }
 
+    /// A stomp landing at `at` (the feet, world px): the badniks on the
+    /// ground close by (not a puffer with its spikes out) are broken.
+    pub fn shock(&mut self, at: Vec2, reach: f32) -> Vec<Effect> {
+        let mut out = vec![];
+        let mut i = 0;
+        while i < self.enemies.len() {
+            let e = &self.enemies[i];
+            let near = (e.pos.x - at.x).abs() < reach && (e.pos.y + e.half().y - at.y).abs() < 24.0;
+            if near && !e.spiky() {
+                let e = self.enemies.remove(i);
+                let score = chain_score(self.chain);
+                self.chain += 1;
+                self.score += score;
+                out.push(Effect::EnemyDown { at: e.pos, score });
+            } else {
+                i += 1;
+            }
+        }
+        out
+    }
+
+    /// Throw something from `from` (world px) at `vel` (px a second).
+    pub fn throw(&mut self, from: Vec2, vel: Vec2) {
+        self.thrown.push(Thrown { pos: from, vel, life: 1.4 });
+        if self.thrown.len() > 12 {
+            self.thrown.remove(0);
+        }
+    }
+
+    /// What a homing attack can go for: badniks, and monitors not opened.
+    pub fn targets(&self) -> Vec<Vec2> {
+        let enemies = self.enemies.iter().map(|e| e.pos);
+        enemies.chain(self.monitors.iter().filter(|m| m.broken.is_none()).map(|m| m.pos)).collect()
+    }
+
     /// Is `collider` one of this level's monitors?
     pub fn is_monitor(&self, collider: ColliderHandle) -> bool {
         self.monitors.iter().any(|m| m.collider == Some(collider))
+    }
+
+    /// A monitor not opened yet stands right in front of someone at `pos`.
+    pub fn at_monitor(&self, pos: Vec2) -> bool {
+        self.monitors
+            .iter()
+            .any(|m| m.collider.is_some() && (m.pos.x - pos.x).abs() < 60.0 && (m.pos.y - pos.y).abs() < 60.0)
     }
 
     /// Sonic got hit by something at `from` (world px).
@@ -907,12 +977,16 @@ impl Game {
                 tally.t += dt;
                 if tally.t > 1.0 {
                     // Count the bonuses into the score.
+                    let left = tally.time_bonus + tally.ring_bonus;
                     let step = ((dt * 30_000.0) as u32).max(100);
                     let a = tally.time_bonus.min(step);
                     let b = tally.ring_bonus.min(step);
                     tally.time_bonus -= a;
                     tally.ring_bonus -= b;
                     self.score += a + b;
+                    if left > 0 && tally.time_bonus + tally.ring_bonus == 0 {
+                        out.push(Effect::Tallied);
+                    }
                 }
                 self.phase = Phase::Cleared(tally);
                 self.update_world(dt, world, solid, sonic, &mut out, false);
@@ -1078,7 +1152,8 @@ impl Game {
         if sonic.dead {
             return;
         }
-        if !sonic.underwater {
+        // Some never run out of air.
+        if !sonic.underwater || sonic.kit.breathe {
             if self.air < DROWNING {
                 out.push(Effect::Breathe(sonic.pos));
             }
@@ -1262,6 +1337,37 @@ impl Game {
                 }
             }
         }
+        // What he threw: on, until a wall, or the first badnik or monitor
+        // it meets (he does not bounce off those, as when he hits them).
+        let mut thrown_hits = vec![];
+        let monitors: Vec<(ColliderHandle, Vec2)> =
+            self.monitors.iter().filter_map(|m| m.collider.map(|c| (c, m.pos))).collect();
+        self.thrown.retain_mut(|s| {
+            s.life -= dt;
+            let step = s.vel * dt;
+            let ahead = s.pos + step;
+            if let Some(&(c, _)) = monitors.iter().find(|(_, at)| overlap(ahead, vec2(10.0, 10.0), *at, MONITOR / 2.0))
+            {
+                out.push(Effect::MonitorShot(c));
+                return false;
+            }
+            if ray(world, solid, s.pos, step.normalize_or_zero(), step.length() + 6.0).is_some() {
+                return false;
+            }
+            s.pos += step;
+            let hit = self.enemies.iter().position(|e| overlap(s.pos, vec2(8.0, 8.0), e.pos, e.half()));
+            if let Some(i) = hit.filter(|i| !killed.iter().any(|(k, _)| k == i)) {
+                thrown_hits.push(i);
+                return false;
+            }
+            s.life > 0.0
+        });
+        for &i in &thrown_hits {
+            if !killed.iter().any(|(k, _)| *k == i) {
+                killed.push((i, true));
+            }
+        }
+        killed.sort_by_key(|(i, _)| *i);
         // Highest index first, so the others stay valid.
         for &(i, by_player) in killed.iter().rev() {
             let e = self.enemies.remove(i);
@@ -1269,7 +1375,9 @@ impl Game {
                 let score = chain_score(self.chain);
                 self.chain += 1;
                 self.score += score;
-                sonic.rebound();
+                if !thrown_hits.contains(&i) {
+                    sonic.rebound();
+                }
                 out.push(Effect::EnemyDown { at: e.pos, score });
             }
         }
@@ -1311,9 +1419,14 @@ impl Game {
         // Scattered rings bounce about, blink, and can be caught again.
         let mut caught = 0;
         let gravity = 0.09375 * SCALE * FPS * FPS;
+        let magnet = sonic.kit.magnet && live;
         self.lost.retain_mut(|r| {
             r.age += dt;
             r.vel.y += gravity * dt;
+            // A ring magnet pulls them in once they can be caught.
+            if magnet && r.age > RING_CATCHABLE && (me - r.pos).length() < crate::sonic::MAGNET * SCALE {
+                r.vel = (me - r.pos).normalize_or_zero() * crate::sonic::MAGNET_PULL * SCALE * FPS;
+            }
             let step = r.vel * dt;
             if r.vel.y > 0.0 && ray(world, solid, r.pos, vec2(0.0, 1.0), step.y + RING_R).is_some() {
                 r.vel.y = -r.vel.y * 0.75;
@@ -1645,6 +1758,64 @@ mod tests {
     }
 
     #[test]
+    fn things_thrown_break_badniks_and_monitors_without_bouncing_the_thrower() {
+        let mut w = world();
+        let spec = LevelSpec {
+            enemies: vec![Placed { kind: EnemyKind::Crawler, at: [8.0, 2.0] }],
+            monitors: vec![Placed { kind: MonitorKind::Rings, at: [14.0, 1.0] }],
+            ..LevelSpec::default()
+        };
+        let mut g = Game::new(&spec, &mut w, vec2(0.0, 0.0));
+        // Far off while the badnik settles on the ground.
+        let mut s = Sonic::new(vec2(2600.0, 100.0));
+        for _ in 0..90 {
+            g.update(1.0 / 60.0, &w, &all, &mut s, 1e9);
+        }
+        // In the air, falling, he throws at the badnik.
+        s.pos = g.enemies[0].pos - vec2(200.0, 0.0);
+        (s.grounded, s.ysp) = (false, 2.0);
+        g.throw(s.pos, vec2(600.0, 0.0));
+        let mut down = false;
+        for _ in 0..60 {
+            let out = g.update(1.0 / 60.0, &w, &all, &mut s, 1e9);
+            down |= out.iter().any(|e| matches!(e, Effect::EnemyDown { .. }));
+        }
+        assert!(down && g.enemies.is_empty(), "the badnik is broken");
+        assert_eq!(s.ysp, 2.0, "and he does not bounce, far from it");
+        assert!(g.thrown.is_empty());
+        // At a monitor: it breaks (whoever has the world opens it).
+        let m = g.monitors[0].pos;
+        g.throw(m - vec2(150.0, 0.0), vec2(600.0, 0.0));
+        let mut shot = None;
+        for _ in 0..60 {
+            let out = g.update(1.0 / 60.0, &w, &all, &mut s, 1e9);
+            shot = shot.or(out.iter().find_map(|e| if let Effect::MonitorShot(c) = e { Some(*c) } else { None }));
+        }
+        let c = shot.expect("it reaches the monitor");
+        assert!(g.open_monitor(&mut w, c).contains(&Effect::Monitor(MonitorKind::Rings, m)));
+        assert_eq!((g.rings, s.ysp), (10, 2.0));
+    }
+
+    #[test]
+    fn a_stomp_breaks_the_badniks_on_the_ground_close_by() {
+        let mut w = world();
+        let at = |x: f32| Placed { kind: EnemyKind::Crawler, at: [x, 2.0] };
+        let spec = LevelSpec { enemies: vec![at(8.0), at(9.0), at(16.0)], ..LevelSpec::default() };
+        let mut g = Game::new(&spec, &mut w, vec2(0.0, 0.0));
+        let mut s = Sonic::new(vec2(2600.0, 100.0));
+        for _ in 0..90 {
+            g.update(1.0 / 60.0, &w, &all, &mut s, 1e9);
+        }
+        // Landing between the first two: they go, the far one stays.
+        let feet = vec2((g.enemies[0].pos.x + g.enemies[1].pos.x) / 2.0, floor_y());
+        let out = g.shock(feet, 90.0);
+        assert_eq!((out.len(), g.enemies.len()), (2, 1));
+        assert_eq!(g.score, 100 + 200);
+        // Nothing up in the air is touched.
+        assert!(g.shock(feet - vec2(0.0, 200.0), 90.0).is_empty());
+    }
+
+    #[test]
     fn the_goal_leads_to_the_tally() {
         let mut w = world();
         let spec = LevelSpec { goal: Some([10.0, 1.0]), ..LevelSpec::default() };
@@ -1746,6 +1917,40 @@ mod tests {
             died |= g.update(1.0 / 60.0, &w, &all, &mut s, 1e9).iter().any(|e| matches!(e, Effect::Died(_)));
         }
         assert!(died && s.dead);
+    }
+
+    #[test]
+    fn some_breathe_underwater_and_some_pull_rings_in() {
+        let mut w = world();
+        let mut g = Game::new(&LevelSpec::default(), &mut w, vec2(0.0, 0.0));
+        let mut s = standing(0.0);
+        s.underwater = true;
+        s.kit.breathe = true;
+        for _ in 0..(40.0 * 60.0) as usize {
+            g.update(1.0 / 60.0, &w, &all, &mut s, 1e9);
+        }
+        assert!(!s.dead && g.air == AIR, "never out of air");
+        // Scattered rings close by fly to a ring magnet.
+        s.underwater = false;
+        s.kit.magnet = true;
+        g.rings = 3;
+        g.scatter(s.pos);
+        let caught = (0..200).any(|_| g.update(1.0 / 60.0, &w, &all, &mut s, 1e9).contains(&Effect::RingCaught(s.pos)));
+        assert!(caught && g.rings > 0, "pulled in and caught: {}", g.rings);
+    }
+
+    #[test]
+    fn an_insta_shield_breaks_badniks_further_off_and_nothing_hurts() {
+        let mut w = world();
+        let spec =
+            LevelSpec { enemies: vec![Placed { kind: EnemyKind::Puffer, at: [0.0, 3.0] }], ..LevelSpec::default() };
+        let mut g = Game::new(&spec, &mut w, vec2(0.0, 0.0));
+        let mut s = standing(0.0);
+        s.pos = g.enemies[0].pos + vec2(0.0, 40.0);
+        s.shielding = Some(0);
+        let out = g.update(1.0 / 60.0, &w, &all, &mut s, 1e9);
+        assert!(g.enemies.is_empty(), "spiky, and still broken");
+        assert!(!s.hurt && out.iter().any(|e| matches!(e, Effect::EnemyDown { .. })));
     }
 
     #[test]

@@ -3,10 +3,12 @@
 
 use super::theme::*;
 use super::widgets::*;
-use super::{icons, Action, Fader, Input};
+use super::{icons, scale, Action, Fader, Input};
 use crate::library::{acts, challenges, examples};
 use crate::physics::zones::ZoneKind;
 use crate::sonic::Character;
+use crate::three::sandbox::Scene;
+use crate::three::Place;
 use macroquad::prelude::*;
 use std::collections::BTreeMap;
 
@@ -32,7 +34,14 @@ pub struct LibraryData<'a> {
     pub levels: &'a [String],
     /// The chaos emeralds found (one bit each).
     pub emeralds: u8,
+    /// The seed of the last random act played.
+    pub random: Option<u64>,
+    /// The longest 3D run (m).
+    pub best_3d: f32,
 }
+
+/// Cells before the acts in the Sonic tab.
+const EXTRA: usize = 5;
 
 #[derive(Clone, Copy, PartialEq, Default)]
 enum Tab {
@@ -40,6 +49,7 @@ enum Tab {
     Examples,
     Challenges,
     Mine,
+    Three,
     Sonic,
 }
 
@@ -59,8 +69,11 @@ impl Library {
             Tab::Examples => examples::ALL.len(),
             Tab::Challenges => challenges::ALL.len(),
             Tab::Mine => mine + 1,
-            // "New level", the built-in acts, then the player's levels.
-            Tab::Sonic => 1 + acts::ALL.len() + levels,
+            // The sandbox's scenes, the zone, the run.
+            Tab::Three => Scene::ALL.len() + 2,
+            // "New level", "Random act", "3D run", "3D zone", "Characters",
+            // the built-in acts, then the player's levels.
+            Tab::Sonic => EXTRA + acts::ALL.len() + levels,
         }
     }
 
@@ -78,20 +91,34 @@ impl Library {
         let rows = ROWS;
         let w = COLS as f32 * CELL_W + (COLS - 1) as f32 * GAP + PAD * 2.0;
         let h = rows as f32 * CELL_H + (rows - 1) as f32 * GAP + PAD * 2.0 + HEAD;
-        Rect::new((screen_width() - w) / 2.0, (screen_height() - h) / 2.0, w, h)
+        Rect::new((scale::width() - w) / 2.0, (scale::height() - h) / 2.0, w, h)
     }
 
-    fn tabs(p: Rect) -> [Rect; 4] {
-        let y = p.y + 44.0;
-        [0.0, 1.0, 2.0, 3.0].map(|k| Rect::new(p.x + PAD + k * 116.0, y, 110.0, 26.0))
+    /// The scale the panel shows at: whole in a small window, bigger in a
+    /// large one.
+    fn scale() -> f32 {
+        scale::to_fit(900.0, 560.0, 1.4)
     }
 
-    /// The character buttons (Sonic tab), right of the tabs.
-    fn characters(p: Rect) -> [Rect; Character::ALL.len()] {
-        let w = 58.0;
+    fn tabs(p: Rect) -> [Rect; 5] {
+        let mut x = p.x + PAD;
+        [76.0, 84.0, 102.0, 40.0, 58.0].map(|w| {
+            let r = Rect::new(x, p.y + 44.0, w, 26.0);
+            x += w + 5.0;
+            r
+        })
+    }
+
+    /// The character buttons (Sonic tab), right of the tabs: the built-in
+    /// ones, then "Yours" (the player's own, in turn).
+    fn characters(p: Rect) -> [Rect; Character::ALL.len() + 1] {
+        let (w, own) = (61.0, 50.0);
         let n = Character::ALL.len() as f32;
-        let x0 = p.x + p.w - PAD - n * (w + 4.0) + 4.0;
-        std::array::from_fn(|k| Rect::new(x0 + k as f32 * (w + 4.0), p.y + 44.0, w, 26.0))
+        let x0 = p.x + p.w - PAD - n * (w + 4.0) - own;
+        std::array::from_fn(|k| {
+            let w = if k < Character::ALL.len() { w } else { own };
+            Rect::new(x0 + k as f32 * (61.0 + 4.0), p.y + 44.0, w, 26.0)
+        })
     }
 
     /// The "Edit" button of a "My challenges" cell.
@@ -114,12 +141,34 @@ impl Library {
         self.scroll = 0;
     }
 
-    /// `mine`: how many of "My challenges" and "My levels" there are.
-    pub fn update(&mut self, dt: f32, mine: (usize, usize), input: &mut Input, actions: &mut Vec<Action>) {
+    /// Open on the Sonic tab.
+    pub fn open_sonic(&mut self) {
+        self.fader.open = true;
+        self.tab = Tab::Sonic;
+        self.scroll = 0;
+    }
+
+    /// `mine`: how many of "My challenges" and "My levels" there are;
+    /// `played`: who plays the acts.
+    pub fn update(
+        &mut self,
+        dt: f32,
+        mine: (usize, usize),
+        played: Character,
+        input: &mut Input,
+        actions: &mut Vec<Action>,
+    ) {
         self.fader.update(dt, 7.0);
         if !self.fader.open {
             return;
         }
+        let k = Self::scale();
+        let _page = scale::Page::at(k);
+        input.at_scale(k, |input| self.pointed(mine, played, input, actions));
+    }
+
+    /// The pointer over the open panel (in its units).
+    fn pointed(&mut self, mine: (usize, usize), played: Character, input: &mut Input, actions: &mut Vec<Action>) {
         let p = self.panel();
         if input.wheel != 0.0 {
             let up = input.wheel > 0.0;
@@ -135,11 +184,25 @@ impl Library {
             } else if tabs[2].contains(input.mouse) {
                 self.tab = Tab::Mine;
             } else if tabs[3].contains(input.mouse) {
+                self.tab = Tab::Three;
+            } else if tabs[4].contains(input.mouse) {
                 self.tab = Tab::Sonic;
-            } else if let Some(k) = (0..Character::ALL.len())
+            } else if let Some(k) = (0..Character::ALL.len() + 1)
                 .find(|&k| self.tab == Tab::Sonic && Self::characters(p)[k].contains(input.mouse))
             {
-                actions.push(Action::SetCharacter(Character::ALL[k]));
+                let yours = crate::sonic::custom::all();
+                actions.push(match Character::ALL.get(k) {
+                    Some(&c) => Action::SetCharacter(c),
+                    // The player's own in turn (none yet: make one).
+                    None => match yours.iter().position(|&c| c == played) {
+                        _ if yours.is_empty() => Action::EditCharacters,
+                        Some(i) => Action::SetCharacter(yours[(i + 1) % yours.len()]),
+                        None => Action::SetCharacter(yours[0]),
+                    },
+                });
+                if Character::ALL.len() == k && yours.is_empty() {
+                    self.fader.open = false;
+                }
             } else if let Some(slot) = (0..self.count(mine)).find(|&i| Self::cell(p, i).contains(input.mouse)) {
                 let i = self.scroll * COLS + slot;
                 let edit = Self::edit_button(Self::cell(p, slot)).contains(input.mouse);
@@ -149,10 +212,15 @@ impl Library {
                     Tab::Mine if i == 0 => Action::OpenEditor(None),
                     Tab::Mine if edit => Action::OpenEditor(Some(i - 1)),
                     Tab::Mine => Action::StartCustom(i - 1),
+                    Tab::Three => Action::Play3d(three_place(i)),
                     Tab::Sonic if i == 0 => Action::EditLevel(None),
-                    Tab::Sonic if i <= acts::ALL.len() => Action::OpenAct(i - 1),
-                    Tab::Sonic if edit => Action::EditLevel(Some(i - 1 - acts::ALL.len())),
-                    Tab::Sonic => Action::OpenLevel(i - 1 - acts::ALL.len()),
+                    Tab::Sonic if i == 1 => Action::RandomAct { edit },
+                    Tab::Sonic if i == 2 => Action::Play3d(Place::Run),
+                    Tab::Sonic if i == 3 => Action::Play3d(Place::Zone),
+                    Tab::Sonic if i == 4 => Action::EditCharacters,
+                    Tab::Sonic if i < acts::ALL.len() + EXTRA => Action::OpenAct(i - EXTRA),
+                    Tab::Sonic if edit => Action::EditLevel(Some(i - EXTRA - acts::ALL.len())),
+                    Tab::Sonic => Action::OpenLevel(i - EXTRA - acts::ALL.len()),
                 });
                 self.fader.open = false;
             } else if !p.contains(input.mouse) {
@@ -173,8 +241,11 @@ impl Library {
         if !self.fader.visible() {
             return;
         }
+        let k = Self::scale();
+        let _page = scale::Page::at(k);
+        let mouse = mouse / k;
         let f = self.fader.value();
-        draw_rectangle(0.0, 0.0, screen_width(), screen_height(), Color::new(0.0, 0.0, 0.02, 0.5 * f));
+        draw_rectangle(0.0, 0.0, scale::width(), scale::height(), Color::new(0.0, 0.0, 0.02, 0.5 * f));
         let lift = (1.0 - f) * 16.0;
         let base = self.panel();
         let p = Rect::new(base.x, base.y + lift, base.w, base.h);
@@ -201,6 +272,7 @@ impl Library {
             ("Examples", Tab::Examples),
             ("Challenges", Tab::Challenges),
             ("My challenges", Tab::Mine),
+            ("3D", Tab::Three),
             ("Sonic", Tab::Sonic),
         ];
         for (i, (label, tab)) in tab_list.into_iter().enumerate() {
@@ -213,6 +285,8 @@ impl Library {
             for (k, c) in Character::ALL.into_iter().enumerate() {
                 draw_button(r[k], c.short(), r[k].contains(mouse), data.character == c, f);
             }
+            let own = r[Character::ALL.len()];
+            draw_button(own, "Yours", own.contains(mouse), data.character.is_custom(), f);
         }
 
         let t = get_time() as f32;
@@ -242,8 +316,8 @@ impl Library {
                 Tab::Challenges => {
                     let c = &challenges::ALL[i];
                     let solved = done.iter().any(|d| d == c.id);
-                    keycap(r.x + 12.0, r.y + 18.0, &(i + 1).to_string(), 10.0, f);
-                    text_bold(&fit(c.name, r.w - 36.0 - 58.0, 14.0), r.x + 36.0, r.y + 23.0, 14.0, fade(TEXT, f));
+                    keycap(r.x + 12.0, r.y + 21.0, &(i + 1).to_string(), 10.0, f);
+                    text_bold(&fit(c.name, r.w - 36.0 - 58.0, 14.0), r.x + 36.0, r.y + 26.0, 14.0, fade(TEXT, f));
                     for (k, line) in wrap(c.goal, r.w - 24.0, 11.0).iter().take(2).enumerate() {
                         text(line, r.x + 12.0, r.y + 46.0 + k as f32 * 14.0, 11.0, fade(TEXT_MUTED, f));
                     }
@@ -254,22 +328,79 @@ impl Library {
                 }
                 Tab::Mine if i == 0 => {
                     icons::zone_kind(ZoneKind::Goal, vec2(r.x + 22.0, r.y + 22.0), 18.0, fade(ACCENT_HI, f), t);
-                    text_bold("New challenge", r.x + 38.0, r.y + 27.0, 14.0, fade(TEXT, f));
+                    text_bold("New challenge", r.x + 38.0, r.y + 26.0, 14.0, fade(TEXT, f));
                     let about = "Turn the current scene into a level: ball, goal, ink, test, save";
-                    for (k, line) in wrap(about, r.w - 24.0, 11.0).iter().take(2).enumerate() {
+                    for (k, line) in wrap(about, r.w - 24.0, 11.0).iter().take(3).enumerate() {
                         text(line, r.x + 12.0, r.y + 46.0 + k as f32 * 14.0, 11.0, fade(TEXT_MUTED, f));
                     }
+                }
+                Tab::Three => {
+                    let place = three_place(i);
+                    let (title, about) = match place {
+                        Place::Sandbox(scene) => (scene.name(), scene.about().to_string()),
+                        Place::Zone => ("3D zone", "Hills to roam as a character, or to fly over".to_string()),
+                        Place::Run => ("3D run", run_about(data.best_3d)),
+                    };
+                    let c = if matches!(place, Place::Sandbox(_)) { ACCENT_HI } else { SUCCESS };
+                    cube(vec2(r.x + 22.0, r.y + 22.0), 9.0, fade(c, f));
+                    text_bold(title, r.x + 38.0, r.y + 26.0, 14.0, fade(TEXT, f));
+                    for (k, line) in wrap(&about, r.w - 24.0, 11.0).iter().take(3).enumerate() {
+                        text(line, r.x + 12.0, r.y + 46.0 + k as f32 * 14.0, 11.0, fade(TEXT_MUTED, f));
+                    }
+                    let label = if matches!(place, Place::Sandbox(_)) { "Open" } else { "Play" };
+                    text(label, r.x + r.w - 44.0, r.y + 26.0, 11.0, fade(if hov { ACCENT_HI } else { TEXT_DIM }, f));
                 }
                 Tab::Sonic if i == 0 => {
                     icons::zone_kind(ZoneKind::Goal, vec2(r.x + 22.0, r.y + 22.0), 18.0, fade(ACCENT_HI, f), t);
-                    text_bold("New level", r.x + 38.0, r.y + 27.0, 14.0, fade(TEXT, f));
+                    text_bold("New level", r.x + 38.0, r.y + 26.0, 14.0, fade(TEXT, f));
                     let about = "Build a Sonic level: ground, loops, badniks, monitors, a goal or a boss";
-                    for (k, line) in wrap(about, r.w - 24.0, 11.0).iter().take(2).enumerate() {
+                    for (k, line) in wrap(about, r.w - 24.0, 11.0).iter().take(3).enumerate() {
                         text(line, r.x + 12.0, r.y + 46.0 + k as f32 * 14.0, 11.0, fade(TEXT_MUTED, f));
                     }
                 }
-                Tab::Sonic if i > acts::ALL.len() => {
-                    let name = &data.levels[i - 1 - acts::ALL.len()];
+                Tab::Sonic if i == 1 => {
+                    icons::zone_kind(ZoneKind::Goal, vec2(r.x + 22.0, r.y + 22.0), 18.0, fade(ACCENT_HI, f), t);
+                    text_bold("Random act", r.x + 38.0, r.y + 26.0, 14.0, fade(TEXT, f));
+                    let about = match data.random {
+                        Some(seed) => format!("A new one each time · Edit keeps #{} in My levels", seed % 100_000),
+                        None => "A new act each time: hills, pits, two paths, zone gimmicks".to_string(),
+                    };
+                    for (k, line) in wrap(&about, r.w - 24.0, 11.0).iter().take(2).enumerate() {
+                        text(line, r.x + 12.0, r.y + 46.0 + k as f32 * 14.0, 11.0, fade(TEXT_MUTED, f));
+                    }
+                    let e = Self::edit_button(r);
+                    draw_button(e, "Edit", e.contains(mouse), false, f);
+                    text("Play", r.x + r.w - 44.0, r.y + 26.0, 11.0, fade(if hov { ACCENT_HI } else { TEXT_DIM }, f));
+                }
+                Tab::Sonic if i == 2 || i == 3 => {
+                    icons::zone_kind(ZoneKind::Goal, vec2(r.x + 22.0, r.y + 22.0), 18.0, fade(ACCENT_HI, f), t);
+                    let (title, about) = if i == 2 {
+                        ("3D run", run_about(data.best_3d))
+                    } else {
+                        ("3D zone", "Hills to roam freely · N drops things, B blows them up · O: fly".to_string())
+                    };
+                    text_bold(title, r.x + 38.0, r.y + 26.0, 14.0, fade(TEXT, f));
+                    for (k, line) in wrap(&about, r.w - 24.0, 11.0).iter().take(2).enumerate() {
+                        text(line, r.x + 12.0, r.y + 46.0 + k as f32 * 14.0, 11.0, fade(TEXT_MUTED, f));
+                    }
+                    text("Play", r.x + r.w - 44.0, r.y + 26.0, 11.0, fade(if hov { ACCENT_HI } else { TEXT_DIM }, f));
+                }
+                Tab::Sonic if i == 4 => {
+                    icons::zone_kind(ZoneKind::Goal, vec2(r.x + 22.0, r.y + 22.0), 18.0, fade(ACCENT_HI, f), t);
+                    text_bold("Characters", r.x + 38.0, r.y + 26.0, 14.0, fade(TEXT, f));
+                    let n = crate::sonic::custom::count();
+                    let about = match (n, data.character.is_custom()) {
+                        (0, _) => "Make your own: looks, physics, moves to mix (homing, throw…)".to_string(),
+                        (n, true) => format!("{n} of yours · playing as {}", data.character.label()),
+                        (n, false) => format!("{n} of yours · \"Yours\" in Play as picks one"),
+                    };
+                    for (k, line) in wrap(&about, r.w - 24.0, 11.0).iter().take(2).enumerate() {
+                        text(line, r.x + 12.0, r.y + 46.0 + k as f32 * 14.0, 11.0, fade(TEXT_MUTED, f));
+                    }
+                    text("Edit", r.x + r.w - 44.0, r.y + 26.0, 11.0, fade(if hov { ACCENT_HI } else { TEXT_DIM }, f));
+                }
+                Tab::Sonic if i >= acts::ALL.len() + EXTRA => {
+                    let name = &data.levels[i - EXTRA - acts::ALL.len()];
                     text_bold(&fit(name, r.w - 24.0 - 58.0, 14.0), r.x + 12.0, r.y + 26.0, 14.0, fade(TEXT, f));
                     text("My level", r.x + 12.0, r.y + 46.0, 11.0, fade(TEXT_MUTED, f));
                     if let Some(score) = data.act_scores.get(name) {
@@ -281,10 +412,10 @@ impl Library {
                     text("Play", r.x + r.w - 44.0, r.y + 26.0, 11.0, fade(if hov { ACCENT_HI } else { TEXT_DIM }, f));
                 }
                 Tab::Sonic => {
-                    let i = i - 1;
+                    let i = i - EXTRA;
                     let a = &acts::ALL[i];
-                    keycap(r.x + 12.0, r.y + 18.0, &(i + 1).to_string(), 10.0, f);
-                    text_bold(&fit(a.name, r.w - 36.0 - 58.0, 14.0), r.x + 36.0, r.y + 23.0, 14.0, fade(TEXT, f));
+                    keycap(r.x + 12.0, r.y + 21.0, &(i + 1).to_string(), 10.0, f);
+                    text_bold(&fit(a.name, r.w - 36.0 - 58.0, 14.0), r.x + 36.0, r.y + 26.0, 14.0, fade(TEXT, f));
                     for (k, line) in wrap(a.about, r.w - 24.0, 11.0).iter().take(2).enumerate() {
                         text(line, r.x + 12.0, r.y + 46.0 + k as f32 * 14.0, 11.0, fade(TEXT_MUTED, f));
                     }
@@ -310,6 +441,33 @@ impl Library {
     }
 }
 
+/// What the 3D tab's cards open, in order.
+fn three_place(i: usize) -> Place {
+    match Scene::ALL.get(i) {
+        Some(&scene) => Place::Sandbox(scene),
+        None if i == Scene::ALL.len() => Place::Zone,
+        None => Place::Run,
+    }
+}
+
+fn run_about(best: f32) -> String {
+    if best >= 20.0 {
+        format!("Endless, a new road every run · record {} m", best as u32)
+    } else {
+        "Endless, a new road every run: loops, ramps, springs, badniks".to_string()
+    }
+}
+
+/// A small cube seen from a corner.
+fn cube(c: Vec2, r: f32, k: Color) {
+    let p = |a: f32| c + vec2(a.to_radians().cos(), a.to_radians().sin()) * r;
+    for (a, shade) in [(-90.0f32, 1.0f32), (30.0, 0.55), (150.0, 0.75)] {
+        let c4 = Color::new(k.r * shade, k.g * shade, k.b * shade, k.a);
+        draw_triangle(c, p(a - 60.0), p(a), c4);
+        draw_triangle(c, p(a), p(a + 60.0), c4);
+    }
+}
+
 /// Up to three stars in the bottom-left corner of a cell (none: unsolved).
 fn draw_stars(cell: Rect, stars: u8, f: f32) {
     if stars == 0 || f < 0.5 {
@@ -321,7 +479,7 @@ fn draw_stars(cell: Rect, stars: u8, f: f32) {
 }
 
 /// `s` shortened with an ellipsis to fit `width` px in bold.
-fn fit(s: &str, width: f32, size: f32) -> String {
+pub fn fit(s: &str, width: f32, size: f32) -> String {
     if measure_bold(s, size) <= width {
         return s.to_string();
     }

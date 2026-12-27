@@ -33,6 +33,8 @@ impl App {
             }
         }
         self.world.resize((aw, ah));
+        // Heights are counted up from the floor (see `follow_window`).
+        self.shift_px(vec2(0.0, self.last_size.1 - ah));
         self.last_size = (aw, ah);
         let screen = vec2(screen_width(), screen_height());
         self.camera.fit(vec2(aw, ah), screen);
@@ -75,43 +77,76 @@ impl App {
             if let Some(l) = g.hook.as_mut().filter(|l| l.b.is_none()) {
                 l.lb.x -= dm;
             }
-            if let Some((end, _)) = &mut g.miss {
-                end.x -= dx;
-            }
         }
         for z in &mut self.zones {
             z.min[0] -= dm;
             z.max[0] -= dm;
         }
-        for r in &mut self.rings {
-            r.x -= dx;
-        }
-        if let Some(run) = &mut self.sonic {
-            run.sonic.pos.x -= dx;
-            run.sonic.spawn.x -= dx;
-        }
-        if let Some(e) = &mut self.endless {
-            e.shift(dx);
-        }
-        if let Some(g) = &mut self.game {
-            g.shift(dx);
-        }
-        for p in &mut self.popups {
-            p.at.x -= dx;
-        }
-        for b in &mut self.booms {
-            b.at.x -= dx;
-        }
-        for o in &mut self.objects {
-            o.clear_trail();
-        }
-        self.camera.shift(dx);
-        self.effects.shift(dx);
-        self.sky.shift(dx);
+        self.shift_px(vec2(dx, 0.0));
         self.blasts.clear();
         self.rewind.clear();
         // Undo steps hold the old positions.
         self.history.clear();
+        self.stroke = None;
+        self.link_drag = None;
+        self.zone_drag = None;
+        self.select_drag = None;
+        self.gadget_drag = None;
+    }
+    /// What is kept in pixels moved by `-d`: Sonic, the level's things,
+    /// rings, particles and the view (bodies are in metres up from the
+    /// floor).
+    fn shift_px(&mut self, d: Vec2) {
+        for g in &mut self.gadgets {
+            if let Some((end, _)) = &mut g.miss {
+                *end -= d;
+            }
+        }
+        for r in &mut self.rings {
+            *r -= d;
+        }
+        if let Some(run) = &mut self.sonic {
+            run.sonic.shift(d);
+        }
+        if let Some(e) = &mut self.endless {
+            e.shift(d);
+        }
+        if let Some(g) = &mut self.game {
+            g.shift(d);
+        }
+        if let Some(e) = &mut self.level_editor {
+            e.shift(d);
+        }
+        for p in &mut self.popups {
+            p.at -= d;
+        }
+        for b in &mut self.booms {
+            b.at -= d;
+        }
+        for (at, _) in self.spring_fired.iter_mut().chain(self.warp_echo.iter_mut()) {
+            *at -= d;
+        }
+        for o in &mut self.objects {
+            o.clear_trail();
+        }
+        self.camera.shift(d);
+        self.effects.shift(d);
+        self.sky.shift(d);
+    }
+
+    /// The window changed size: so does the world. Heights are counted up
+    /// from the floor, so what is kept in pixels from the top moves with it.
+    pub(super) fn follow_window(&mut self) {
+        let arena = self.arena();
+        if (arena.0 - self.last_size.0).abs() <= 1.0 && (arena.1 - self.last_size.1).abs() <= 1.0 {
+            return;
+        }
+        let taller = arena.1 - self.last_size.1;
+        self.world.resize(arena);
+        self.shift_px(vec2(0.0, -taller));
+        self.camera.set_arena(vec2(arena.0, arena.1), vec2(screen_width(), screen_height()));
+        self.last_size = arena;
+        self.blasts.clear();
         self.stroke = None;
         self.link_drag = None;
         self.zone_drag = None;

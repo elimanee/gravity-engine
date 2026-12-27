@@ -2,6 +2,7 @@
 //! motion when something big happens.
 
 use super::*;
+use crate::audio::pack::Cue;
 use crate::audio::sfx::Sound;
 
 /// Time runs this much slower at the heart of a slow-motion moment.
@@ -33,11 +34,27 @@ impl App {
         if !self.s.sfx {
             return;
         }
+        let (pan, pitch) = self.placed(at);
+        self.audio.play_sfx(get_time(), sound, volume * self.s.sfx_volume, pan, pitch);
+    }
+
+    /// Play one of the Sonic game's sounds coming from `at` (world px): the
+    /// player's own sound file for it, or the game's (see `audio::pack`).
+    pub(super) fn cue(&mut self, cue: Cue, at: Vec2, volume: f32) {
+        if !self.s.sfx {
+            return;
+        }
+        let (pan, pitch) = self.placed(at);
+        self.audio.play_cue(get_time(), cue, volume * self.s.sfx_volume, pan, pitch);
+    }
+
+    /// Where a sound from `at` plays (pan), and how high (slow motion, and
+    /// slowed time, play lower, like a slowed tape).
+    fn placed(&self, at: Vec2) -> (f32, f32) {
         let x = self.view().to_screen(at).x / screen_width().max(1.0);
         let pan = (x * 2.0 - 1.0).clamp(-1.0, 1.0) * 0.7;
-        // Slow motion (and slowed time) plays lower, like a slowed tape.
         let pitch = (self.slow_factor() * self.s.time_scale).sqrt().clamp(0.45, 1.3);
-        self.audio.play_sfx(get_time(), sound, volume * self.s.sfx_volume, pan, pitch);
+        (pan, pitch)
     }
 
     /// Start a slow-motion moment; `weight` (0‥1) sets how long it lasts.

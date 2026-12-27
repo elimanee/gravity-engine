@@ -6,6 +6,7 @@
 
 use super::{Character, Sonic};
 use macroquad::prelude::*;
+use std::f32::consts::TAU;
 
 const SKIN: Color = Color::new(1.0, 0.82, 0.62, 1.0);
 const RED: Color = Color::new(0.88, 0.12, 0.14, 1.0);
@@ -25,7 +26,41 @@ struct Look {
     shoe_dark: Color,
 }
 
+/// A colour from 0‥255 values.
+fn rgb(c: [u8; 3]) -> Color {
+    Color::new(c[0] as f32 / 255.0, c[1] as f32 / 255.0, c[2] as f32 / 255.0, 1.0)
+}
+
+fn darker(c: Color, k: f32) -> Color {
+    Color::new(c.r * k, c.g * k, c.b * k, c.a)
+}
+
+/// A character's colours: a built-in's own, a made-up one's chosen ones
+/// on its base's.
 fn look(c: Character) -> Look {
+    let base = look_of(c.base());
+    match c.colours() {
+        Some([main, second, shoe]) => Look {
+            main: rgb(main),
+            dark: darker(rgb(main), 0.62),
+            skin: rgb(second),
+            belly: rgb(second),
+            shoe: rgb(shoe),
+            shoe_dark: darker(rgb(shoe), 0.6),
+        },
+        None => base,
+    }
+}
+
+/// A built-in character's own colours, as a made-up one's are kept (main,
+/// belly and muzzle, shoes).
+pub fn base_colours(c: Character) -> [[u8; 3]; 3] {
+    let l = look_of(c.base());
+    let u8s = |c: Color| [(c.r * 255.0).round() as u8, (c.g * 255.0).round() as u8, (c.b * 255.0).round() as u8];
+    [u8s(l.main), u8s(l.skin), u8s(l.shoe)]
+}
+
+fn look_of(c: Character) -> Look {
     match c {
         Character::Sonic => Look {
             main: Color::new(0.12, 0.36, 0.9, 1.0),
@@ -67,6 +102,7 @@ fn look(c: Character) -> Look {
             shoe: RED,
             shoe_dark: SHOE_DARK,
         },
+        Character::Custom(_) => look_of(Character::Sonic),
     }
 }
 
@@ -140,7 +176,7 @@ pub fn draw_at(s: &Sonic, t: f32) {
     // Curled up, except mid-swing or lunging out of a teleport.
     if s.is_ball() && !(s.hammer_air && s.hammer.is_some()) && s.warp.is_none() {
         ball(&f, s, &l);
-        if s.character == Character::Tails {
+        if s.character.base() == Character::Tails {
             // His tails trail behind the ball.
             tails(&f, s, &l, (-12.0, 4.0), 2.6, false, t);
         }
@@ -148,6 +184,83 @@ pub fn draw_at(s: &Sonic, t: f32) {
         body(&f, s, &l, t);
     }
 }
+
+/// What some moves add round the character, sprite sheet or not: a
+/// boost's aura, a peel out's dust, a bounce's bubble, a drop dash's
+/// sparks, an insta-shield's flash.
+pub fn move_effects(s: &Sonic, t: f32) {
+    let k = super::SCALE;
+    let at = s.pos;
+    let ring = |r: f32, w: f32, c: Color| {
+        let n = 28;
+        for i in 0..n {
+            let (a, b) = (i as f32 / n as f32 * TAU, (i + 1) as f32 / n as f32 * TAU);
+            draw_line(at.x + a.cos() * r, at.y + a.sin() * r, at.x + b.cos() * r, at.y + b.sin() * r, w, c);
+        }
+    };
+    if s.boosting {
+        // A pale blue shell in front, streaks behind.
+        let front = at + vec2(s.facing * 6.0 * k, 0.0);
+        draw_ellipse(front.x, front.y, 22.0 * k, 17.0 * k, 0.0, Color::new(0.55, 0.85, 1.0, 0.22));
+        draw_ellipse_lines(front.x, front.y, 22.0 * k, 17.0 * k, 0.0, 1.5, Color::new(0.85, 0.95, 1.0, 0.7));
+        for i in 0..5 {
+            let y = at.y + (i as f32 - 2.0) * 5.0 * k;
+            let len = (18.0 + ((t * 30.0 + i as f32 * 1.7).sin() * 0.5 + 0.5) * 22.0) * k;
+            let x0 = at.x - s.facing * 14.0 * k;
+            draw_line(x0, y, x0 - s.facing * len, y, 2.0, Color::new(0.8, 0.95, 1.0, 0.5));
+        }
+    }
+    if s.peel_ready() {
+        // Revved: dust thrown up behind his feet.
+        let feet = at + vec2(0.0, s.radii().1 * k);
+        for i in 0..4 {
+            let q = (t * 9.0 + i as f32 * 1.9).sin().abs();
+            let p = feet + vec2(-s.facing * (10.0 + q * 14.0) * k, -(2.0 + q * 5.0) * k);
+            draw_circle(p.x, p.y, (2.5 + q * 2.0) * k, Color::new(0.85, 0.85, 0.9, 0.55));
+        }
+    }
+    if s.bouncing.is_some() {
+        draw_circle(at.x, at.y, 17.0 * k, Color::new(0.5, 0.8, 1.0, 0.18));
+        ring(17.0 * k, 1.5, Color::new(0.8, 0.95, 1.0, 0.8));
+        draw_circle(at.x - 6.0 * k, at.y - 7.0 * k, 3.0 * k, Color::new(1.0, 1.0, 1.0, 0.6));
+    }
+    if s.drop_ready() {
+        // Charged: a glow, and sparks going round.
+        ring(16.0 * k, 2.0, Color::new(1.0, 0.95, 0.6, 0.45 + 0.25 * (t * 20.0).sin()));
+        for i in 0..4 {
+            let a = t * 14.0 + i as f32 * TAU / 4.0;
+            let p = at + vec2(a.cos(), a.sin()) * 17.0 * k;
+            draw_circle(p.x, p.y, 3.2 * k, Color::new(1.0, 0.85, 0.3, 0.9));
+            draw_circle(p.x, p.y, 1.6 * k, Color::new(1.0, 1.0, 0.95, 1.0));
+        }
+    }
+    if let Some(f) = s.shielding {
+        // A flash spreading out and fading.
+        let q = f as f32 / 16.0;
+        let r = (14.0 + q * 12.0) * k;
+        draw_circle(at.x, at.y, r, Color::new(1.0, 1.0, 0.85, 0.25 * (1.0 - q)));
+        ring(r, 2.5, Color::new(1.0, 1.0, 0.9, 0.9 * (1.0 - q)));
+        for i in 0..6 {
+            let a = i as f32 * TAU / 6.0 + q;
+            let (p, e) = (at + vec2(a.cos(), a.sin()) * r * 0.7, at + vec2(a.cos(), a.sin()) * r * 1.2);
+            draw_line(p.x, p.y, e.x, e.y, 2.0, Color::new(1.0, 1.0, 1.0, 0.8 * (1.0 - q)));
+        }
+    }
+}
+
+/// The boost left, over his head while it is not full (or he boosts).
+pub fn boost_gauge(s: &Sonic) {
+    if let Some(g) = s.boost_gauge().filter(|g| *g < 0.999 || s.boosting) {
+        let (w, h) = (34.0, 5.0);
+        let top = s.pos - vec2(w / 2.0, s.radii().1 * super::SCALE + 16.0);
+        draw_rectangle(top.x - 1.0, top.y - 1.0, w + 2.0, h + 2.0, Color::new(0.0, 0.0, 0.0, 0.55));
+        let c = if g < BOOST_LOW { Color::new(1.0, 0.45, 0.3, 0.95) } else { Color::new(0.45, 0.85, 1.0, 0.95) };
+        draw_rectangle(top.x, top.y, w * g, h, c);
+    }
+}
+
+/// Below this much boost left, its gauge turns red.
+const BOOST_LOW: f32 = 0.25;
 
 fn ball(f: &Frame, s: &Sonic, l: &Look) {
     // The ball sits on the ground: centre on his (smaller) centre.
@@ -222,9 +335,11 @@ fn hammer(f: &Frame, hand: (f32, f32), a: f32) {
 }
 
 fn body(f: &Frame, s: &Sonic, l: &Look, t_now: f32) {
-    let ch = s.character;
+    let ch = s.character.base();
     let speed = s.gsp.abs();
-    let running = s.grounded && speed >= 6.0 && !s.sliding;
+    // Revving a peel out, his legs are a blur already.
+    let revving = s.peeling.is_some_and(|t| t > 10);
+    let running = s.grounded && (speed >= 6.0 || revving) && !s.sliding;
     let walking = s.grounded && speed > 0.05 && !s.sliding;
     let crouch = if s.crouching { 6.0 } else { 0.0 };
     let look_up = if s.looking_up { -2.0 } else { 0.0 };
@@ -250,6 +365,8 @@ fn body(f: &Frame, s: &Sonic, l: &Look, t_now: f32) {
     let phase = s.stride;
     let air = !s.grounded || s.climbing.is_some() || s.climb_up.is_some();
     let swinging = s.hammer.filter(|_| !s.hammer_air).map(|h| (h as f32 / 22.0).min(1.0));
+    // Hit, or done for: thrown back with arms and legs flung out.
+    let thrown = s.hurt || s.dead;
 
     // Behind the body: Tails' tails, Knuckles' dreadlocks.
     if ch == Character::Tails {
@@ -260,7 +377,9 @@ fn body(f: &Frame, s: &Sonic, l: &Look, t_now: f32) {
     // Back arm (behind the body).
     let swing = if walking { phase.sin() } else { 0.0 };
     let shoulder = t(-1.0, -1.0);
-    let back_hand = if swinging.is_some() || s.gliding.is_some() {
+    let back_hand = if thrown {
+        t(-11.0, -20.0)
+    } else if swinging.is_some() || s.gliding.is_some() {
         t(5.0, -14.0)
     } else if air {
         t(-4.0, -14.0)
@@ -269,6 +388,7 @@ fn body(f: &Frame, s: &Sonic, l: &Look, t_now: f32) {
     } else {
         t(-3.0 - swing * 6.0, 7.0)
     };
+    let shoulder = if thrown { t(-2.0, -3.0) } else { shoulder };
     f.line(shoulder, back_hand, 2.4, l.skin);
     f.circle(back_hand.0, back_hand.1, if ch == Character::Knuckles { 3.6 } else { 2.6 }, WHITE_);
 
@@ -286,7 +406,9 @@ fn body(f: &Frame, s: &Sonic, l: &Look, t_now: f32) {
             shoe(f, l, foot, 0.0, 0.8);
         }
     } else {
-        let feet = if s.gliding.is_some() || s.sliding {
+        let feet = if thrown {
+            [t(-8.0, 16.0), t(7.0, 17.0)]
+        } else if s.gliding.is_some() || s.sliding {
             [t(-3.0, 19.0), t(2.0, 20.0)]
         } else if air {
             [t(-3.0, 18.0), t(4.0, 19.0)]
@@ -331,7 +453,7 @@ fn body(f: &Frame, s: &Sonic, l: &Look, t_now: f32) {
                 f.tri(q(-3.0, y0 - 2.0), q(-4.0, y0 + 2.0), q(-10.5, y0 + len - 2.0), l.main);
             }
         }
-        Character::Tails => {}
+        Character::Tails | Character::Custom(_) => {}
     }
     // Body and belly (Amy's dress).
     let b = t(0.0, 3.0);
@@ -398,16 +520,27 @@ fn body(f: &Frame, s: &Sonic, l: &Look, t_now: f32) {
     } else {
         INK
     };
-    if !exe {
+    if s.dead && !exe {
+        // Done for: crossed-out eye.
+        let (a, b) = (q(5.0, -13.5), q(9.0, -8.5));
+        let (c, d) = (q(5.0, -8.5), q(9.0, -13.5));
+        f.line(a, b, 1.3, INK);
+        f.line(c, d, 1.3, INK);
+    } else if !exe {
         f.ellipse(pupil.0, pupil.1, 1.4, 2.4, lean, iris);
     }
     // Front arm.
-    let front_hand = if let Some(k) = swinging {
+    let front_hand = if thrown {
+        t(12.0, -19.5)
+    } else if let Some(k) = swinging {
         // Up behind her head, then down in front.
         let a = -2.4 + k * 2.6;
         t(2.0 + a.cos() * 10.0, -2.0 + a.sin() * 10.0)
     } else if s.gliding.is_some() {
         t(5.0, -15.0)
+    } else if s.throwing.is_some() {
+        // Flung forward, just let go.
+        t(14.0, -5.0)
     } else if air {
         t(4.0, -15.0)
     } else if s.pushing {
@@ -419,12 +552,12 @@ fn body(f: &Frame, s: &Sonic, l: &Look, t_now: f32) {
     } else {
         t(3.0 + swing * 6.0, 7.0)
     };
-    let fs = t(2.0, 0.0);
+    let fs = if thrown { t(3.0, -3.0) } else { t(2.0, 0.0) };
     f.line(fs, front_hand, 2.4, l.skin);
     if let Some(k) = swinging {
         hammer(f, front_hand, -2.4 + k * 2.6 + 0.3);
     }
-    if ch == Character::Amy && s.hammer_air && s.hammer.is_some() {
+    if s.hammer_air && s.hammer.is_some() {
         hammer(f, front_hand, s.spin * 2.0);
     }
     if ch == Character::Knuckles {

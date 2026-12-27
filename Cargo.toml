@@ -1,20 +1,34 @@
 [package]
 name        = "gravity_engine"
-version     = "3.5.0"
+version     = "3.7.0"
 edition     = "2021"
 description = "A 2D physics sandbox: drop images, shapes and web buttons and watch them fly"
 readme      = "README.md"
 build       = "build.rs"
+default-run = "gravity_engine"
+
+# The game and the studio (the character editor and the sprite region
+# editor) are two programs on one library.
+[lib]
+name    = "gravity_engine"
+path    = "src/lib.rs"
+doctest = false
 
 [[bin]]
 name = "gravity_engine"
 path = "src/main.rs"
+
+[[bin]]
+name = "gravity_studio"
+path = "src/bin/gravity_studio.rs"
 
 [dependencies]
 # Window + input + rendering
 macroquad   = "0.4"
 # Physics
 rapier2d    = { version = "0.22", features = ["default"] }
+# The 3D mode's physics
+rapier3d    = { version = "0.22", features = ["default"] }
 # Image loading: png, jpeg, gif, webp, bmp, tiff, ico, tga, qoi, hdr, exr,
 # pnm (ppm/pgm/pbm), dds and farbfeld (no AVIF encoder, which the web
 # version could not link)

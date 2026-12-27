@@ -51,6 +51,7 @@ use std::sync::Arc;
 
 mod bench;
 mod build;
+mod chars;
 mod editor;
 mod endless;
 mod fire;
@@ -74,9 +75,15 @@ mod select;
 mod skins;
 mod soft;
 mod sonic;
+mod sounds;
 mod special;
+mod studio;
+mod terrain;
+mod three;
 mod verify;
 mod weather;
+
+pub use studio::studio_arg;
 
 const TIME_STEPS: &[f32] = &[0.1, 0.25, 0.5, 0.75, 1.0, 1.5, 2.0];
 const SPAWN_REPEAT: f32 = 0.11;
@@ -155,6 +162,8 @@ pub struct App {
     gadgets: Vec<crate::physics::gadgets::Gadget>,
     gadget_drag: Option<gadgets::GadgetDrag>,
     beams: Vec<crate::physics::gadgets::Beam>,
+    /// Which signal channels are on this frame (see the mechanisms).
+    signals: [bool; crate::physics::gadgets::CHANNELS],
     glass_tints: HashMap<RigidBodyHandle, Color>,
     /// Seconds until the thrusters' roar is played again.
     thrust_sound: f32,
@@ -179,10 +188,32 @@ pub struct App {
     music: music::Music,
     /// A special stage being played (it takes the whole screen).
     special: Option<special::SpecialRun>,
+    /// Whether the sun casts shadows in the 3D mode.
+    shadows_3d: bool,
+    /// The 3D mode being played (it takes the whole screen).
+    three: Option<three::Three>,
     /// The sprite region editor (it takes the whole screen too), and while
     /// its sprites are tried, what to come back to.
     regions: Option<regions::RegionEditor>,
     region_test: Option<regions::RegionTest>,
+    /// A character with no sheet was to be edited: asking what to do.
+    sheet_prompt: Option<crate::sonic::Character>,
+    /// The character editor (the whole screen), and while a character is
+    /// tried, what to come back to.
+    chars: Option<chars::CharEditor>,
+    char_test: Option<chars::CharTest>,
+    /// The terrain editor (over the sprite region editor's Zone tab).
+    terrain_ed: Option<terrain::TerrainEditor>,
+    /// The studio's *Sounds* page (over the whole screen).
+    sounds_page: Option<sounds::SoundsPage>,
+    /// This is the studio (`gravity_studio`), not the game: its page shows
+    /// when no editor is open, and the game's settings are not saved.
+    studio: bool,
+    /// In the game: the studio it opened, while it is open, and the
+    /// character the settings on disk named then (the studio's *Use in
+    /// game* changes it).
+    #[cfg(not(target_arch = "wasm32"))]
+    studio_child: Option<(std::process::Child, String)>,
     /// The web version saves the settings as they change (closing the tab
     /// does not run `Drop`): what was saved last, and when to look again.
     autosaved: String,
@@ -208,6 +239,8 @@ pub struct App {
     /// built-in act it is.
     level: Option<scene::SceneFile>,
     act: Option<usize>,
+    /// The seed of the last random act played (its "Edit" opens it).
+    random_act: Option<u64>,
     /// The night's light map.
     lights: crate::lighting::Lights,
     climate: weather::Climate,
@@ -244,9 +277,15 @@ pub struct App {
     debug: bool,
 
     title: Option<Title>,
+    /// The owner's cat, on the title screen and the studio's page.
+    cat: crate::ui::cat::Cat,
     last_size: (f32, f32),
     screenshot: bool,
     pub quit: bool,
+    /// When Esc was pressed with nothing left to close (again: quit).
+    quit_asked: f64,
+    /// Seconds the world has been empty (then it says how to begin).
+    empty_for: f32,
 }
 
 impl App {
@@ -286,6 +325,8 @@ impl App {
         let mut app = App {
             audio: Audio::new(s.volume),
             title: (!skip_title && s.show_title).then_some(Title::Showing),
+            cat: Default::default(),
+            shadows_3d: true,
             s,
             world,
             objects: vec![],
@@ -307,6 +348,7 @@ impl App {
             gadgets: Vec::new(),
             gadget_drag: None,
             beams: Vec::new(),
+            signals: [false; crate::physics::gadgets::CHANNELS],
             glass_tints: HashMap::new(),
             thrust_sound: 0.0,
             grains: Grains::default(),
@@ -322,8 +364,17 @@ impl App {
             bench: None,
             music: Default::default(),
             special: None,
+            three: None,
             regions: None,
             region_test: None,
+            sheet_prompt: None,
+            chars: None,
+            char_test: None,
+            terrain_ed: None,
+            sounds_page: None,
+            studio: false,
+            #[cfg(not(target_arch = "wasm32"))]
+            studio_child: None,
             autosaved: String::new(),
             autosave_in: 2.0,
             game: None,
@@ -335,6 +386,7 @@ impl App {
             warp_echo: None,
             level: None,
             act: None,
+            random_act: None,
             level_editor: None,
             level_bar: Default::default(),
             levels: Vec::new(),
@@ -383,6 +435,8 @@ impl App {
             last_size: size,
             screenshot: false,
             quit: false,
+            quit_asked: f64::MIN,
+            empty_for: 0.0,
         };
         let n = preload.len();
         for (i, path) in preload.into_iter().enumerate() {
@@ -398,7 +452,26 @@ impl App {
         app
     }
 
+    /// The cat was clicked: it hops, says something and meows.
+    fn meow(&mut self) {
+        self.cat.meow(get_time());
+        if self.s.sfx {
+            self.audio.play_sfx(get_time(), crate::audio::sfx::Sound::Meow, self.s.sfx_volume, 0.0, 1.0);
+        }
+    }
+
+    /// Keep the settings now (a record, an emerald): not in the studio.
+    fn keep_settings(&mut self) {
+        if !self.studio {
+            let _ = self.s.save();
+        }
+    }
+
     fn save_settings(&mut self) {
+        // The studio leaves the game's settings alone.
+        if self.studio {
+            return;
+        }
         self.s.volume = self.s.volume.clamp(0.0, 1.0);
         self.s.playlist = self.audio.playlist.iter().map(|e| e.path.clone()).collect();
         if let Err(e) = self.s.save() {
@@ -423,8 +496,12 @@ impl App {
 
         if let Some(Title::Showing) = self.title {
             title::draw_title(sw, sh);
+            let cat = title::cat_tile(sh);
+            self.cat.sign(cat, get_time());
             if is_key_pressed(KeyCode::Escape) || is_key_pressed(KeyCode::Q) {
                 self.quit = true;
+            } else if is_mouse_button_pressed(MouseButton::Left) && cat.contains(mouse_position().into()) {
+                self.meow();
             } else if get_char_pressed().is_some()
                 || !get_keys_pressed().is_empty()
                 || is_mouse_button_pressed(MouseButton::Left)
@@ -435,11 +512,23 @@ impl App {
             return;
         }
 
+        if self.three.is_some() {
+            self.poll_pad();
+            self.three_frame(dt);
+            self.audio.tick();
+            self.update_music();
+            return;
+        }
         if self.special.is_some() {
             self.poll_pad();
             self.special_frame(dt);
             self.audio.tick();
             self.update_music();
+            return;
+        }
+        if self.terrain_ed.is_some() {
+            self.terrain_frame(dt);
+            self.audio.tick();
             return;
         }
         if self.region_test.is_some() && is_key_pressed(KeyCode::Escape) {
@@ -450,14 +539,33 @@ impl App {
             self.audio.tick();
             return;
         }
-
-        let arena = self.arena();
-        if (arena.0 - self.last_size.0).abs() > 1.0 || (arena.1 - self.last_size.1).abs() > 1.0 {
-            self.world.resize(arena);
-            self.camera.set_arena(vec2(arena.0, arena.1), vec2(sw, sh));
-            self.last_size = arena;
+        if self.sheet_prompt.is_some() {
+            self.sheet_prompt_frame();
+            self.audio.tick();
+            return;
         }
+        if self.char_test.is_some() && is_key_pressed(KeyCode::Escape) {
+            self.end_char_test();
+        }
+        if self.chars.is_some() && self.char_test.is_none() {
+            self.chars_frame(dt);
+            self.audio.tick();
+            return;
+        }
+        if self.sounds_page.is_some() {
+            self.sounds_frame(dt);
+            self.audio.tick();
+            return;
+        }
+        // The studio's page, when none of its editors is open.
+        if self.studio && self.char_test.is_none() && self.region_test.is_none() {
+            self.studio_frame(dt);
+            self.audio.tick();
+            return;
+        }
+        self.poll_studio();
 
+        self.follow_window();
         self.recentre();
         self.update_skins();
         self.poll_pad();
@@ -506,6 +614,7 @@ impl App {
             self.draw(dt, &input);
         }
         self.draw_region_test();
+        self.draw_char_test();
 
         if let Some(Title::Leaving(po)) = &mut self.title {
             po.draw();
@@ -584,8 +693,14 @@ impl App {
                 }
             } else if self.challenge.is_some() {
                 actions.push(Action::ChallengeExit);
-            } else {
+            } else if self.game.is_some() && self.level_editor.is_none() {
+                // An act or a run waits behind the library.
+                actions.push(Action::LeaveAct);
+            } else if get_time() - self.quit_asked < 3.0 {
                 self.quit = true;
+            } else {
+                self.quit_asked = get_time();
+                self.toasts.status("quit", "Esc again to quit");
             }
             return;
         }
@@ -807,7 +922,7 @@ impl App {
     fn update_ui(&mut self, dt: f32, input: &mut Input, actions: &mut Vec<Action>) {
         // Top-most first, so overlays swallow clicks meant for them.
         self.help.update(dt, input);
-        self.library.update(dt, (self.custom.len(), self.levels.len()), input, actions);
+        self.library.update(dt, (self.custom.len(), self.levels.len()), self.s.character, input, actions);
         self.picker.update(dt, input, actions);
         self.menu.update(dt, input, actions);
         self.update_inspector(dt, input);
@@ -817,7 +932,8 @@ impl App {
         self.drawer.update(dt, &mut self.s, top, input, actions);
         self.spawner.update(dt, &mut self.s, input);
         // The tool is fixed during challenges, and the card would hide the level.
-        if self.challenge.is_none() {
+        // (The spawner takes the clicks, and its place, while it is open.)
+        if self.challenge.is_none() && !self.spawner.is_open() {
             self.card.selected = self.selection.len();
             self.card.grains = self.grains.len();
             self.card.update(dt, &mut self.s, input, actions);
@@ -1304,9 +1420,18 @@ impl App {
                 self.toggle_sonic(at);
             }
             Action::LoadSonicSheet => self.pick_sonic_sheet(),
-            Action::EditSpriteRegions => self.open_regions(None),
+            Action::LoadSonicSounds => self.edit_sounds_or_studio(),
+            Action::EditSpriteRegions => self.edit_regions_or_studio(None),
+            Action::LeaveAct => {
+                self.refresh_levels();
+                self.library.open_sonic();
+                self.toasts.status("leave", "Waiting  ·  Esc: back to it  ·  Q: quit");
+            }
             Action::LevelContinue => self.level_continue(),
             Action::OpenAct(i) => self.open_act(i),
+            Action::RandomAct { edit } => self.random_act(edit),
+            Action::Play3d(place) => self.play_3d(place),
+            Action::EditCharacters => self.edit_characters_or_studio(),
             Action::OpenLevel(i) => self.open_level(i),
             Action::EditLevel(i) => self.open_level_editor(i),
             Action::Level(cmd) => self.level_cmd(cmd),
@@ -1897,7 +2022,9 @@ impl App {
     }
 
     fn simulate(&mut self, dt: f32, mouse: Vec2) {
-        let running = !self.paused || self.step_once;
+        // An act waits while the library is open over it.
+        let waiting = self.library.fader.open && self.game.is_some();
+        let running = (!self.paused && !waiting) || self.step_once;
         let time_scale = self.s.time_scale * self.slow_factor();
         let step = if self.step_once { crate::config::PHYSICS_DT } else { dt * time_scale };
         if running {
@@ -2053,14 +2180,22 @@ impl App {
         if self.player_body.is_some() {
             self.render_player_body(input.world);
         }
-        self.render_endless_ghost();
         let (sw, sh) = (screen_width(), screen_height());
         let screen = vec2(sw, sh);
         let (aw, ah) = self.arena();
         let m = input.world;
         let span = crate::profile::span("draw/background");
         if self.game.is_some() || self.level_editor.is_some() {
-            crate::background::level_sky(sw, sh, self.camera.center.x, &self.level_sky());
+            // The zone sheet's backdrop by day, if it has one; else the
+            // game's own sky (under it while one turns into the other).
+            let (scroll, day) = (self.camera.center.x, self.day_weight());
+            let zone = self.sonic_sheet.zone.as_ref().filter(|z| z.pics("sky").is_some());
+            if zone.is_none() || day < 1.0 {
+                crate::background::level_sky(sw, sh, scroll, &self.level_sky());
+            }
+            if let Some(z) = zone.filter(|_| day > 0.0) {
+                crate::game::art::zone_backdrop(z, sw, sh, scroll, get_time() as f32, day);
+            }
         } else {
             self.bg.draw(sw, sh);
         }
@@ -2108,7 +2243,8 @@ impl App {
         self.draw_player_body();
         self.draw_game();
         self.draw_level_editor(m);
-        self.draw_endless_ghost();
+        self.draw_endless_record();
+        self.draw_endless_lanterns();
         self.draw_sonic();
         self.draw_game_over_sonic();
         self.draw_gadgets();
@@ -2256,13 +2392,14 @@ impl App {
         let _span = crate::profile::span("draw/interface");
         let (m, world_mouse) = (input.mouse, m);
         let top = self.hud.bottom();
+        self.draw_empty_hint(dt);
         if self.debug {
             let stats =
                 debug::DebugStats { paused: self.paused, time_scale: self.s.time_scale, zoom: self.camera.zoom };
             debug::draw_panel(&self.world, &self.objects, &stats, world_mouse, top);
         }
 
-        if self.challenge.is_none() {
+        if self.challenge.is_none() && !self.spawner.is_open() {
             self.card.draw(&self.s, m);
         }
         let np = self.audio.now_playing();
@@ -2274,7 +2411,15 @@ impl App {
         self.spawner.draw(&self.s, m);
         self.drawer.draw(&self.s, top, m, np.is_some());
         self.hud.draw(&self.hud_state(), m);
-        self.toasts.draw(top, &self.jobs, dt);
+        // Messages go below an editor's bar, not under it.
+        let toasts_top = if self.editor_view().is_some() {
+            crate::ui::editor_bar::bottom(top)
+        } else if self.level_view().is_some_and(|v| !v.testing) {
+            crate::ui::level_bar::bottom(top)
+        } else {
+            top
+        };
+        self.toasts.draw(toasts_top, &self.jobs, dt);
         self.inspector.draw(self.inspected().as_ref(), m);
         self.menu.draw(m);
         self.picker.draw(self.s.tool, m);
@@ -2312,12 +2457,57 @@ impl App {
                 emeralds: self.s.emeralds,
                 character: self.s.character,
                 levels: &levels,
+                random: self.random_act,
+                best_3d: self.s.run_3d_best,
             };
             self.library.draw(&data, m);
         }
         self.help.draw();
         self.draw_rec_indicator(top);
         self.draw_rewind(top);
+    }
+
+    /// An empty world says how to begin.
+    fn draw_empty_hint(&mut self, dt: f32) {
+        let empty = self.objects.is_empty()
+            && self.softs.is_empty()
+            && self.grains.is_empty()
+            && self.gadgets.is_empty()
+            && self.zones.is_empty()
+            && self.sonic.is_none()
+            && self.game.is_none()
+            && self.editor.is_none()
+            && self.level_editor.is_none()
+            && self.challenge.is_none()
+            && self.stroke.is_none()
+            && self.jobs.is_empty();
+        let busy = self.paused || self.spawner.is_open() || self.title.is_some() || self.player_body.is_some();
+        if !empty || busy {
+            self.empty_for = 0.0;
+            return;
+        }
+        self.empty_for += dt;
+        let f = ((self.empty_for - 0.5) / 0.6).clamp(0.0, 1.0) * 0.8;
+        if f <= 0.0 {
+            return;
+        }
+        let rows: [&[(&str, &str)]; 2] = [
+            &[("N", "shapes"), ("A", "images"), ("E", "examples, challenges, Sonic")],
+            &[("Tab", "tools"), ("Space", "settings"), ("F1", "every key")],
+        ];
+        let (w, h) = (screen_width(), screen_height());
+        theme::text_centered("Nothing here yet", w / 2.0, h / 2.0 - 40.0, 16.0, theme::fade(theme::TEXT_DIM, f));
+        for (k, row) in rows.iter().enumerate() {
+            let cap = |key: &str| (theme::measure(key, 11.0) + 11.0).max(11.0 * 1.7);
+            let wide = |(key, what): &(&str, &str)| cap(key) + 8.0 + theme::measure(what, 13.0);
+            let total: f32 = row.iter().map(wide).sum::<f32>() + 24.0 * (row.len() - 1) as f32;
+            let (mut x, y) = ((w - total) / 2.0, h / 2.0 - 6.0 + k as f32 * 30.0);
+            for (key, what) in *row {
+                let cw = theme::keycap(x, y, key, 11.0, f);
+                theme::text(what, x + cw + 8.0, theme::baseline(y, 13.0), 13.0, theme::fade(theme::TEXT_MUTED, f));
+                x += cw + 8.0 + theme::measure(what, 13.0) + 24.0;
+            }
+        }
     }
 
     fn draw_rec_indicator(&self, top: f32) {

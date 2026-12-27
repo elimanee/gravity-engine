@@ -189,8 +189,8 @@ impl SkinPlayer {
     }
 
     pub(super) fn pl_draw(&self, v: &PlayerView, o: Vec2, size: Vec2, s: f32, local: Vec2) {
-        let colors = v.skin.map_or_else(
-            || PlaylistColors {
+        let colors = v.skin.map_or(
+            PlaylistColors {
                 normal: [150, 200, 255],
                 current: [255, 255, 255],
                 normal_bg: [8, 10, 16],

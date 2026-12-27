@@ -3,6 +3,7 @@
 //! each hit sounds a little different.
 
 use super::out::Output;
+use super::pack::{Clip, Cue};
 
 const RATE: u32 = 44_100;
 /// Sounds started in the last `WINDOW` seconds are counted against `MAX_VOICES`.
@@ -67,6 +68,8 @@ pub enum Sound {
     Static,
     /// A low, slow laugh made of falling formant-like pulses.
     Laugh,
+    /// The owner's cat, as on their site: a square wave up and down.
+    Meow,
     /// Challenge solved.
     Win,
 }
@@ -77,9 +80,50 @@ pub struct Sfx {
     seed: u32,
 }
 
+/// The player's sounds are recorded loud: they play a little softer than
+/// the game's own at the same volume.
+const PACK_GAIN: f32 = 0.7;
+
 impl Sfx {
     pub fn new() -> Option<Self> {
         Some(Sfx { out: Output::new()?, started: vec![], seed: 0x9e37_79b9 })
+    }
+
+    /// One of the Sonic game's sounds: the player's file for it (`clip`),
+    /// else the game's own (some have none: silent).
+    pub fn play_cue(&mut self, now: f64, cue: Cue, clip: Option<&Clip>, volume: f32, pan: f32, pitch: f32) {
+        match clip {
+            Some(clip) => {
+                self.started.retain(|t| now - *t < WINDOW);
+                if volume < 0.01 || self.started.len() >= MAX_VOICES {
+                    return;
+                }
+                self.started.push(now);
+                self.play_clip(clip, volume * PACK_GAIN, pan, pitch);
+            }
+            None => {
+                if let Some(sound) = cue.fallback() {
+                    self.play(now, sound, volume, pan, pitch);
+                }
+            }
+        }
+    }
+
+    /// A recorded sound at `volume`, panned by `pan`, its pitch (and pace)
+    /// scaled by `pitch`.
+    pub fn play_clip(&mut self, clip: &Clip, volume: f32, pan: f32, pitch: f32) {
+        let a = (pan.clamp(-1.0, 1.0) + 1.0) * std::f32::consts::FRAC_PI_4;
+        // Centred, both sides at the volume (equal power, scaled back up).
+        let (l, r) = (a.cos() * volume * std::f32::consts::SQRT_2, a.sin() * volume * std::f32::consts::SQRT_2);
+        let samples: Vec<f32> = clip
+            .samples
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .flat_map(|&[a, b]| [(a * l).clamp(-1.0, 1.0), (b * r).clamp(-1.0, 1.0)])
+            .collect();
+        let rate = (clip.rate as f32 * pitch.clamp(0.25, 4.0)) as u32;
+        self.out.play(samples, 2, rate.max(1000));
     }
 
     /// Play `sound` at `volume` (0‥1), panned by `pan` (-1 left ‥ 1 right),
@@ -559,6 +603,26 @@ pub fn synth(sound: Sound, pitch: f32, seed: u32) -> Vec<f32> {
             }
             out
         }
+        Sound::Meow => {
+            // The site's notes: 520 Hz up to 880 (0.12 s), down to 380
+            // (0.42 s); in quickly, out slowly.
+            let mut out = secs(0.45);
+            let dt = 1.0 / RATE as f32;
+            let mut phase = 0.0f32;
+            for (k, s) in out.iter_mut().enumerate() {
+                let t = k as f32 * dt;
+                let f = if t < 0.12 {
+                    520.0 + 360.0 * t / 0.12
+                } else {
+                    880.0 * (380.0f32 / 880.0).powf(((t - 0.12) / 0.3).min(1.0))
+                };
+                phase = (phase + f * p * dt).fract();
+                let quiet = 0.0001f32 / 0.12;
+                let env = if t < 0.03 { quiet.powf(1.0 - t / 0.03) } else { quiet.powf((t - 0.03) / 0.42) };
+                *s = if phase < 0.5 { 0.12 } else { -0.12 } * env;
+            }
+            out
+        }
         Sound::Win => {
             let mut out = secs(1.6);
             // C major arpeggio of soft bells.
@@ -579,7 +643,7 @@ pub fn synth(sound: Sound, pitch: f32, seed: u32) -> Vec<f32> {
 mod tests {
     use super::*;
 
-    const ALL: [Sound; 33] = [
+    const ALL: [Sound; 34] = [
         Sound::Hit { size: 80.0, hard: 0.2 },
         Sound::Hit { size: 20.0, hard: 1.0 },
         Sound::Shatter,
@@ -612,6 +676,7 @@ mod tests {
         Sound::Bumper,
         Sound::Static,
         Sound::Laugh,
+        Sound::Meow,
         Sound::Win,
     ];
 

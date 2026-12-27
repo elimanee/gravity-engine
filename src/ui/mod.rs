@@ -2,6 +2,7 @@
 //! consume pointer input first (top-most first) and emit `Action`s that the
 //! app applies.
 
+pub mod cat;
 pub mod challenge_bar;
 pub mod context_menu;
 pub mod cursor;
@@ -15,6 +16,7 @@ pub mod inspector;
 pub mod level_bar;
 pub mod library;
 pub mod now_playing;
+pub mod scale;
 pub mod skin_player;
 pub mod spawner;
 pub mod theme;
@@ -53,6 +55,7 @@ pub struct Input {
 impl Input {
     pub fn gather() -> Self {
         let (mx, my) = mouse_position();
+        let (mx, my) = (mx / scale::current(), my / scale::current());
         let wheel = mouse_wheel().1;
         Input {
             mouse: vec2(mx, my),
@@ -69,6 +72,15 @@ impl Input {
             consumed: false,
             over_ui: false,
         }
+    }
+
+    /// `f` with the pointer in the units of a panel shown at `k`.
+    pub fn at_scale<R>(&mut self, k: f32, f: impl FnOnce(&mut Input) -> R) -> R {
+        let real = self.mouse;
+        self.mouse /= k;
+        let r = f(self);
+        self.mouse = real;
+        r
     }
 
     /// Mark the pointer as over `r`; returns whether it is.
@@ -130,10 +142,20 @@ pub enum Action {
     LoadSonicSheet,
     /// Edit which pictures of their sheets the characters are drawn from.
     EditSpriteRegions,
+    /// Put sound files in place for the Sonic game's sounds.
+    LoadSonicSounds,
     /// After an act's tally: the next act (or back to the library).
     LevelContinue,
     /// Play one of Sonic's built-in acts.
     OpenAct(usize),
+    /// The character editor: characters of the player's own.
+    EditCharacters,
+    /// The 3D mode, in one of its worlds.
+    Play3d(crate::three::Place),
+    /// Play a new random act, or open the last one in the level editor (to keep it).
+    RandomAct {
+        edit: bool,
+    },
     /// Play one of "My levels", or edit it (`None`: a new level).
     OpenLevel(usize),
     EditLevel(Option<usize>),
@@ -171,6 +193,8 @@ pub enum Action {
     /// Pick a .wsz skin file.
     LoadSkin,
     OpenLibrary,
+    /// Esc while playing an act or a run: the library, over it.
+    LeaveAct,
     LoadExample(usize),
     StartChallenge(usize),
     ChallengeGo,
@@ -194,6 +218,7 @@ impl Action {
                 | Action::LoadScene
                 | Action::Screenshot
                 | Action::LoadSonicSheet
+                | Action::LoadSonicSounds
                 | Action::EditSpriteRegions
                 | Action::ToggleRecording
                 | Action::LoadSkin

@@ -1,32 +1,28 @@
-//! Sonic's endless run, in the infinite world: stretches of terrain are
-//! made ahead of him as he goes (hills, loops, ramps, springs, platforms,
-//! walls to roll through, rings) and cleared away behind him, through themed zones
-//! (meadow, twilight, snowfield, lagoon, storm) with more and more
-//! badniks and spikes the further he gets. It is played as a level with
-//! one life; the best run is kept as a ghost that races him on the same
-//! course next time.
+//! Sonic's endless run, in the infinite world: a level made as he goes
+//! (see [`procedural`]: ground generated without end, with pits to get
+//! over in all sorts of ways, cliffs, loops, walls and routes on two
+//! levels), a new one each run, cleared away behind him, through themed
+//! zones (meadow, twilight, snowfield, lagoon, storm) with more and more
+//! badniks and spikes the further he gets. There is nothing under the
+//! ground: a pit ends the run. It is played as a level with one life; a
+//! flag on the course marks how far the best run went.
 
 use super::*;
 use crate::background::LevelSky;
-use crate::game::{EnemyKind, LevelSpec, MonitorKind, MONITOR, SPIKES};
-use crate::library::{Builder, CORAL, LEAF, SKY, SNOW, STONE, VIOLET, WOOD};
+use crate::game::{EnemyKind, LevelSpec, MONITOR, SPIKES};
+use crate::library::procedural::{self, Course, Crossing, Danger, Look};
+use crate::library::{Builder, CORAL, LEAF, SKY, SNOW, STONE, VIOLET};
+use crate::physics::borders::BorderMode;
 use crate::weather::Weather;
-use serde::{Deserialize, Serialize};
 use std::collections::VecDeque;
 
 /// Terrain kept ready ahead of him, and kept behind him (px).
 const AHEAD: f32 = 2600.0;
 const BEHIND: f32 = 1800.0;
-/// The floor in the builder's design coordinates.
-const FLOOR: f32 = 690.0;
-/// The ghost's track is sampled this often (per second).
-const GHOST_RATE: f32 = 15.0;
 /// Seconds between the end of a run and the next.
 const RESTART: f32 = 3.0;
 /// Seconds the sky takes to turn into the next zone's.
 const SKY_TURN: f32 = 2.5;
-/// Size of the ghost's texture (px).
-const GHOST_PX: f32 = 200.0;
 
 /// A zone of the run: its name, length (m), colours and sky.
 struct Zone {
@@ -106,56 +102,6 @@ fn zone_at(d: f32) -> usize {
     0
 }
 
-/// A small seeded random generator, so a course can be made again.
-#[derive(Clone)]
-struct Rng(u64);
-
-impl Rng {
-    fn next(&mut self) -> u64 {
-        self.0 ^= self.0 << 13;
-        self.0 ^= self.0 >> 7;
-        self.0 ^= self.0 << 17;
-        self.0
-    }
-
-    fn range(&mut self, lo: f32, hi: f32) -> f32 {
-        lo + (self.next() % 1_000_000) as f32 / 1_000_000.0 * (hi - lo)
-    }
-
-    fn below(&mut self, n: u32) -> u32 {
-        (self.next() % n.max(1) as u64) as u32
-    }
-
-    fn chance(&mut self, p: f32) -> bool {
-        self.range(0.0, 1.0) < p
-    }
-}
-
-/// The best run: its course and where the character was, sampled.
-#[derive(Serialize, Deserialize, Clone, Default)]
-pub(super) struct Ghost {
-    seed: u64,
-    distance: f32,
-    character: crate::sonic::Character,
-    /// (x from the start, y from the floor, facing, curled up) per sample.
-    track: Vec<[f32; 4]>,
-}
-
-fn ghost_path() -> Option<std::path::PathBuf> {
-    crate::config::config_dir().map(|c| c.join("ghost.json"))
-}
-
-impl Ghost {
-    fn load() -> Option<Ghost> {
-        serde_json::from_str(&crate::storage::read_to_string(&ghost_path()?).ok()?).ok()
-    }
-
-    fn save(&self) -> Result<(), String> {
-        let path = ghost_path().ok_or("no config folder")?;
-        crate::storage::write(&path, serde_json::to_string(self).map_err(|e| e.to_string())?)
-    }
-}
-
 struct Stretch {
     x1: f32,
     bodies: Vec<RigidBodyHandle>,
@@ -165,38 +111,38 @@ pub(super) struct Endless {
     /// Where the next stretch starts and where the run started (px).
     next: f32,
     start: f32,
-    floor: f32,
     stretches: VecDeque<Stretch>,
     made: u32,
-    last_kind: u32,
+    /// What lays the ground ahead (a new one each run).
+    course: Course,
     /// Furthest point reached (px).
     pub reached: f32,
-    seed: u64,
-    rng: Rng,
     /// The zone he is in, and the sky the player had before the run.
     zone: usize,
-    before: (Weather, bool, bool, f32),
+    before: (Weather, bool, bool, f32, BorderMode),
     /// The sky turning from the last zone's (0 → 1).
     sky_from: LevelSky,
     sky_t: f32,
-    /// This run so far, and the best one racing him.
-    clock: f32,
-    track: Vec<[f32; 4]>,
-    character: crate::sonic::Character,
-    ghost: Option<Ghost>,
-    /// The ghost is drawn here first, to show it see-through in one piece.
-    ghost_target: Option<RenderTarget>,
+    /// Lanterns at the edges of the pits (px): at night they show where
+    /// the ground stops.
+    lanterns: VecDeque<Vec2>,
+    /// The best run before this one (m), and whether he has got past it.
+    record: f32,
+    passed: bool,
     /// Seconds since the run ended.
     over: Option<f32>,
 }
 
 impl Endless {
-    pub fn shift(&mut self, dx: f32) {
-        self.next -= dx;
-        self.start -= dx;
-        self.reached -= dx;
+    pub fn shift(&mut self, d: Vec2) {
+        self.next -= d.x;
+        self.start -= d.x;
+        self.reached -= d.x;
         for s in &mut self.stretches {
-            s.x1 -= dx;
+            s.x1 -= d.x;
+        }
+        for l in &mut self.lanterns {
+            *l -= d;
         }
     }
 
@@ -205,36 +151,35 @@ impl Endless {
         ((self.reached - self.start) / PPM).max(0.0)
     }
 
-    /// Keep this run as the ghost if it is the best one yet (only once):
-    /// the distance, or why it could not be saved.
-    fn keep_if_best(&mut self) -> Option<Result<f32, String>> {
-        let d = self.distance();
-        if self.track.is_empty() || d <= 20.0 || self.ghost.as_ref().is_some_and(|g| d <= g.distance) {
-            return None;
-        }
-        let ghost =
-            Ghost { seed: self.seed, distance: d, character: self.character, track: std::mem::take(&mut self.track) };
-        Some(ghost.save().map(|()| d))
+    /// Where the best run ended, on this course (px), once there is one
+    /// worth showing.
+    pub fn record_x(&self) -> Option<f32> {
+        (self.record >= 20.0).then_some(self.start + self.record * PPM)
     }
 }
 
 impl App {
-    /// Start an endless run: the infinite world, an empty floor and Sonic,
-    /// on the best run's course (racing its ghost) or a new one.
     pub(super) fn start_endless(&mut self) {
         if !self.infinite() {
             self.set_world_size(4);
         }
         let (aw, ah) = self.arena();
-        let floor = ah - WALL_T * PPM;
+        // The ground starts at the generator's base line.
+        let floor = Builder::at(0.0, ah).to_world(0.0, procedural::BASE).y;
         let x = aw / 2.0;
         let start = vec2(x, floor - 40.0);
-        let ghost = Ghost::load().filter(|g| !g.track.is_empty());
-        let seed = ghost.as_ref().map_or_else(|| (get_time() * 1e6) as u64 ^ 0x9e37_79b9_7f4a_7c15, |g| g.seed);
+        // A new course every run (the benchmark's is always the same).
+        let seed = match self.bench {
+            Some(_) => 0x5eed,
+            None => ((get_time() * 1e6) as u64 ^ 0x9e37_79b9_7f4a_7c15).wrapping_mul(0x2545_f491_4f6c_dd1d),
+        };
         let before = self
             .endless
             .as_ref()
-            .map_or((self.s.weather, self.s.night, self.s.water, self.s.water_level), |e| e.before);
+            .map_or((self.s.weather, self.s.night, self.s.water, self.s.water_level, self.s.border), |e| e.before);
+        // Nothing under the ground: a pit ends the run.
+        self.s.border = BorderMode::Open;
+        self.world.set_border(BorderMode::Open);
         // One life, no goal: the run ends at the first fall.
         self.start_game(&LevelSpec { name: "Endless run".into(), ..LevelSpec::default() }, start);
         if let Some(g) = &mut self.game {
@@ -244,47 +189,36 @@ impl App {
         self.endless = Some(Endless {
             next: x - 500.0,
             start: x,
-            floor,
             stretches: VecDeque::new(),
             made: 0,
-            last_kind: 0,
+            course: Course::new(seed),
             reached: x,
-            seed,
-            rng: Rng(seed | 1),
             zone: usize::MAX,
             before,
             sky_from: LevelSky::DAY,
             sky_t: 1.0,
-            clock: 0.0,
-            track: vec![],
-            character: crate::sonic::Character::Sonic,
-            ghost,
-            ghost_target: self.endless.as_mut().and_then(|e| e.ghost_target.take()),
+            lanterns: VecDeque::new(),
+            record: self.s.sonic_best,
+            passed: false,
             over: None,
         });
+        // Ground under him before he can fall.
+        while self.endless.as_ref().is_some_and(|e| e.next < x + AHEAD) {
+            self.make_stretch();
+        }
     }
 
-    /// The run is over: keep it if it is the best and give the player
-    /// their sky back.
+    /// The run is over: give the player their sky back.
     pub(super) fn end_endless(&mut self) {
-        if let Some(mut e) = self.endless.take() {
-            (self.s.weather, self.s.night, self.s.water, self.s.water_level) = e.before;
-            // The benchmark leaves the player's ghost alone.
-            if self.bench.is_none() {
-                self.ghost_toast(e.keep_if_best());
-            }
+        if let Some(e) = self.endless.take() {
+            let border;
+            (self.s.weather, self.s.night, self.s.water, self.s.water_level, border) = e.before;
+            self.s.border = border;
+            self.world.set_border(border);
         }
     }
 
-    fn ghost_toast(&mut self, kept: Option<Result<f32, String>>) {
-        match kept {
-            Some(Ok(d)) => self.toasts.success(format!("New best: {d:.0} m  ·  your ghost races you next time")),
-            Some(Err(err)) => self.toasts.warn(format!("Could not keep the ghost: {err}")),
-            None => {}
-        }
-    }
-
-    /// Once a step: terrain ahead, clean-up behind, zones, the record and the ghost.
+    /// Once a step: terrain ahead, clean-up behind, zones and the record.
     pub(super) fn update_endless(&mut self, step: f32) {
         let Some(sx) = self.sonic.as_ref().map(|r| r.sonic.pos.x) else {
             self.end_endless();
@@ -299,21 +233,16 @@ impl App {
         }
         self.endless_zone(step);
         let over = self.game.as_ref().is_some_and(|g| g.phase != crate::game::Phase::Playing);
-        let Some(run) = &self.sonic else { return };
-        let (p, facing, ball) = (run.sonic.pos, run.sonic.facing, run.sonic.is_ball());
-        let character = run.sonic.character;
+        let quiet = self.bench.is_some();
         let Some(e) = &mut self.endless else { return };
         if !over {
             e.reached = e.reached.max(sx);
-            e.character = character;
-            // Sample the track for the ghost.
-            let before = (e.clock * GHOST_RATE) as usize;
-            e.clock += step;
-            if (e.clock * GHOST_RATE) as usize != before {
-                e.track.push([p.x - e.start, p.y - e.floor, facing, if ball { 1.0 } else { 0.0 }]);
-            }
         }
         let d = e.distance();
+        // Past the flag: a new record on the way.
+        let passed = !e.passed && !over && e.record >= 20.0 && d > e.record;
+        e.passed |= passed;
+        let ended = over && e.over.is_none();
         let mut old = vec![];
         while e.stretches.front().is_some_and(|s| s.x1 < sx - BEHIND) {
             old.extend(e.stretches.pop_front().map(|s| s.bodies).unwrap_or_default());
@@ -321,18 +250,23 @@ impl App {
         if d > self.s.sonic_best {
             self.s.sonic_best = d;
         }
-        // The run is over: keep it if it is the best, then go again.
+        let record = e.record;
+        // The run is over: then go again, on a new course.
         if over {
             let t = e.over.map_or(0.0, |t| t + step);
             e.over = Some(t);
-            let kept = if self.bench.is_none() { e.keep_if_best() } else { None };
-            self.ghost_toast(kept);
+            if ended && !quiet && d > record.max(20.0) {
+                self.toasts.success(format!("New record: {d:.0} m"));
+            }
             if t > RESTART {
                 self.clear_objects();
                 self.rings.clear();
                 self.start_endless();
                 return;
             }
+        }
+        if passed && !quiet {
+            self.toasts.success(format!("Past your record of {record:.0} m!"));
         }
         for body in old {
             if let Some(i) = self.objects.iter().position(|o| o.body == body) {
@@ -343,6 +277,9 @@ impl App {
             g.forget_before(&mut self.world, sx - BEHIND);
         }
         self.rings.retain(|r| r.x > sx - BEHIND);
+        if let Some(e) = &mut self.endless {
+            e.lanterns.retain(|l| l.x > sx - BEHIND);
+        }
     }
 
     /// The song of the endless run's zone.
@@ -369,6 +306,19 @@ impl App {
                 Some(Zone::Halloween) => LevelSky::HALLOWEEN,
                 _ => LevelSky::DAY,
             },
+        }
+    }
+
+    /// How much the sky is a bright day (where the zone's sheet has its
+    /// backdrop drawn): 1 in the meadows, 0 elsewhere, between while it turns.
+    pub(super) fn day_weight(&self) -> f32 {
+        let day = |s: &LevelSky| if *s == LevelSky::DAY { 1.0 } else { 0.0 };
+        match &self.endless {
+            Some(e) => {
+                let to = ZONES.get(e.zone).map_or(1.0, |z| day(&z.sky));
+                day(&e.sky_from) * (1.0 - e.sky_t) + to * e.sky_t
+            }
+            None => day(&self.level_sky()),
         }
     }
 
@@ -402,26 +352,33 @@ impl App {
         let (_, ah) = self.arena();
         let Some(e) = &mut self.endless else { return };
         let x0 = e.next;
-        // A different kind each time (the first is flat).
-        let kind = if e.made == 0 {
-            0
-        } else {
-            let mut k = 1 + e.rng.below(5);
-            if k == e.last_kind {
-                k = k % 5 + 1;
-            }
-            k
-        };
+        let first = e.made == 0;
+        let quiet = e.made <= 2;
         e.made += 1;
-        e.last_kind = kind;
         // Further on, the zone's look and more danger.
         let d = ((x0 - e.start) / PPM).max(0.0);
         let zone = &ZONES[zone_at(d)];
+        let look = Look { ground: zone.ground, edge: zone.edge };
         let level = (d / 150.0) as u32;
-        let mut rng = e.rng.clone();
+        let mut course = e.course.clone();
         let mut b = Builder::at(x0, ah);
-        let width = build(&mut b, kind, zone, &mut rng);
-        // Its gimmicks are the game's (walls, rocks).
+        let section = match first {
+            true => course.start(&mut b, 0.0, 1400.0, &look),
+            false => course.section(&mut b, 0.0, &look, level),
+        };
+        // A lantern either side of each pit, on the ground.
+        let lanterns: Vec<Vec2> = section
+            .pits
+            .iter()
+            .filter(|p| p.how != Crossing::Ledge)
+            .flat_map(|p| [b.to_world(p.x0 - 16.0, p.y0), b.to_world(p.x1 + 16.0, p.y1)])
+            .collect();
+        // Its own dangers (spikes in a dip), and badniks once under way.
+        let mut dangers = section.dangers.clone();
+        if !quiet {
+            dangers.extend(course.dangers(&section.floors, level));
+        }
+        // Its gimmicks are the game's (bridges, swings, walls…).
         if let (Some(g), Some(spec)) = (self.game.as_mut(), b.scene.game.as_ref()) {
             g.add_things(&mut self.world, spec);
         }
@@ -429,137 +386,81 @@ impl App {
         let bodies = made.objects.iter().map(|o| o.body).collect();
         self.objects.extend(made.objects);
         self.rings.extend(b.scene.rings.iter().map(|&[x, y]| crate::physics::to_screen(x, y)));
-        let floor = ah - WALL_T * PPM;
-        let first = self.endless.as_ref().is_none_or(|e| e.made <= 2);
-        if !first {
-            self.endless_dangers(kind, x0, floor, level, &mut rng);
+        for d in dangers {
+            self.endless_danger(&b, d);
         }
         if let Some(e) = &mut self.endless {
-            e.rng = rng;
-            e.next = x0 + width;
-            e.stretches.push_back(Stretch { x1: x0 + width, bodies });
+            e.course = course;
+            e.next = x0 + section.width;
+            e.stretches.push_back(Stretch { x1: x0 + section.width, bodies });
+            e.lanterns.extend(lanterns);
         }
     }
 
-    /// Badniks, spikes and monitors for a stretch of kind `kind` from `x0`
-    /// (px), more of them at higher `level`s.
-    fn endless_dangers(&mut self, kind: u32, x0: f32, floor: f32, level: u32, rng: &mut Rng) {
+    /// A badnik, spikes or a monitor on a stretch made with `b`.
+    fn endless_danger(&mut self, b: &Builder, d: Danger) {
         let Some(g) = &mut self.game else { return };
-        let walker = |rng: &mut Rng| {
-            if level >= 4 && rng.chance(0.4) {
-                EnemyKind::Crab
-            } else {
-                EnemyKind::Crawler
-            }
-        };
-        let on_floor = |x: f32| vec2(x0 + x, floor - 17.0);
-        let count = (1 + level / 2).min(4);
-        // Where each kind of stretch has room on the floor (design px).
-        let room: &[(f32, f32)] = match kind {
-            0 => &[(250.0, 820.0)],
-            1 => &[(640.0, 760.0)],
-            2 => &[(720.0, 960.0)],
-            3 => &[(900.0, 1100.0)],
-            4 => &[(320.0, 640.0), (720.0, 1000.0)],
-            _ => &[(700.0, 980.0)],
-        };
-        for _ in 0..count {
-            if !rng.chance(0.35 + level as f32 * 0.08) {
-                continue;
-            }
-            let (a, b) = room[rng.below(room.len() as u32) as usize];
-            let x = rng.range(a, b);
-            if level >= 2 && rng.chance(0.3) {
-                g.add_enemy(EnemyKind::Flyer, vec2(x0 + x, floor - rng.range(120.0, 200.0)));
-            } else {
-                g.add_enemy(walker(rng), on_floor(x));
-            }
-        }
-        // Spikes on open floor.
-        if level >= 1 && kind == 0 && rng.chance(0.4 + level as f32 * 0.05) {
-            let x = rng.range(420.0, 640.0);
-            for k in 0..(1 + level.min(3) / 2) {
-                g.add_spikes(&mut self.world, vec2(x0 + x + k as f32 * SPIKES.x, floor - SPIKES.y / 2.0));
-            }
-        }
-        // Now and then a monitor.
-        if rng.chance(0.18) {
-            let kinds = [
-                MonitorKind::Rings,
-                MonitorKind::Rings,
-                MonitorKind::Shield,
-                MonitorKind::Shoes,
-                MonitorKind::Invincible,
-            ];
-            let k = if rng.chance(0.05) { MonitorKind::Life } else { kinds[rng.below(kinds.len() as u32) as usize] };
-            let (a, _) = room[0];
-            g.add_monitor(&mut self.world, k, vec2(x0 + a - 60.0, floor - MONITOR.y / 2.0));
+        match d {
+            Danger::Walker(kind, x, y) => g.add_enemy(kind, b.to_world(x, y - 17.0)),
+            Danger::Flyer(x, y) => g.add_enemy(EnemyKind::Flyer, b.to_world(x, y)),
+            Danger::Spikes(x, y) => g.add_spikes(&mut self.world, b.to_world(x, y - SPIKES.y / 2.0)),
+            Danger::Monitor(kind, x, y) => g.add_monitor(&mut self.world, kind, b.to_world(x, y - MONITOR.y / 2.0)),
         }
     }
 
-    /// Where the best run's ghost is now, as a character to draw.
-    pub(super) fn ghost_now(&self) -> Option<crate::sonic::Sonic> {
-        let e = self.endless.as_ref()?;
-        let g = e.ghost.as_ref()?;
-        let last = g.track.len().checked_sub(1)?;
-        let k = (e.clock * GHOST_RATE).min(last as f32);
-        let (i, f) = (k as usize, k.fract());
-        let (a, b) = (g.track[i], g.track[(i + 1).min(last)]);
-        let pos = vec2(e.start + a[0] + (b[0] - a[0]) * f, e.floor + a[1] + (b[1] - a[1]) * f);
-        let mut who = crate::sonic::Sonic::as_character(pos, g.character);
-        who.facing = a[2];
-        who.jumping = a[3] > 0.5;
-        who.grounded = !who.jumping;
-        who.gsp = (b[0] - a[0]) * GHOST_RATE / crate::sonic::FPS / crate::sonic::SCALE;
-        who.spin = e.clock * 12.0;
-        who.anim = e.clock * 8.0;
-        Some(who)
+    /// The flag where the best run ended, in the world (on the ground
+    /// line of the view's top third), if it is in view.
+    pub(super) fn record_flag(&self) -> Option<Vec2> {
+        let x = self.endless.as_ref()?.record_x()?;
+        let seen = self.view().visible();
+        (x > seen.x - 100.0 && x < seen.right() + 100.0).then(|| vec2(x, seen.y + seen.h * 0.22))
     }
 
-    /// Draw the ghost into its texture (before the frame's other drawing).
-    pub(super) fn render_endless_ghost(&mut self) {
-        let Some(who) = self.ghost_now() else { return };
-        let Some(e) = &mut self.endless else { return };
-        let rt = e
-            .ghost_target
-            .get_or_insert_with(|| {
-                let rt = render_target(GHOST_PX as u32, GHOST_PX as u32);
-                rt.texture.set_filter(FilterMode::Linear);
-                rt
-            })
-            .clone();
-        let half = GHOST_PX / 2.0;
-        let mut cam = Camera2D::from_display_rect(Rect::new(who.pos.x - half, who.pos.y - half, GHOST_PX, GHOST_PX));
-        cam.render_target = Some(rt);
-        set_camera(&cam);
-        clear_background(BLANK);
-        match self.sonic_sheet.get(who.character) {
-            Some(sheet) => sheet.draw(&who),
-            None => crate::sonic::art::draw(&who),
+    /// The lanterns at the pits' edges in view, at night (where they stand).
+    pub(super) fn endless_lanterns(&self) -> Vec<Vec2> {
+        let Some(e) = self.endless.as_ref().filter(|_| self.s.night) else { return vec![] };
+        let seen = self.view().visible();
+        e.lanterns.iter().copied().filter(|l| l.x > seen.x - 200.0 && l.x < seen.right() + 200.0).collect()
+    }
+
+    /// Lanterns at the pits' edges (world pass, at night).
+    pub(super) fn draw_endless_lanterns(&self) {
+        let t = get_time() as f32;
+        for l in self.endless_lanterns() {
+            let flicker = 0.85 + 0.15 * (t * 9.0 + l.x * 0.05).sin();
+            draw_line(l.x, l.y, l.x, l.y - 34.0, 3.0, Color::new(0.25, 0.2, 0.18, 1.0));
+            draw_rectangle(l.x - 6.0, l.y - 46.0, 12.0, 14.0, Color::new(0.2, 0.15, 0.12, 1.0));
+            draw_rectangle(l.x - 4.0, l.y - 44.0, 8.0, 10.0, Color::new(1.0, 0.75 * flicker, 0.3, 1.0));
         }
-        set_default_camera();
     }
 
-    /// The best run's ghost, see-through (world pass, before him).
-    pub(super) fn draw_endless_ghost(&self) {
-        let Some(who) = self.ghost_now() else { return };
-        let Some(rt) = self.endless.as_ref().and_then(|e| e.ghost_target.as_ref()) else { return };
-        let half = GHOST_PX / 2.0;
-        draw_texture_ex(
-            &rt.texture,
-            who.pos.x - half,
-            who.pos.y - half,
-            Color::new(0.7, 0.85, 1.0, 0.5),
-            DrawTextureParams { dest_size: Some(vec2(GHOST_PX, GHOST_PX)), flip_y: true, ..Default::default() },
-        );
-        theme::text_bold_centered("BEST", who.pos.x, who.pos.y - 46.0, 11.0, Color::new(1.0, 1.0, 1.0, 0.6));
+    /// The best run's mark: a line down the view and a flag with the
+    /// distance (world pass, before him).
+    pub(super) fn draw_endless_record(&self) {
+        let (Some(flag), Some(e)) = (self.record_flag(), self.endless.as_ref()) else { return };
+        let seen = self.view().visible();
+        let gold = Color::new(1.0, 0.84, 0.25, 1.0);
+        let faint = Color::new(1.0, 0.84, 0.25, 0.45);
+        let mut y = flag.y;
+        while y < seen.bottom() {
+            draw_line(flag.x, y, flag.x, (y + 18.0).min(seen.bottom()), 3.0, faint);
+            y += 30.0;
+        }
+        // The pole and the flag, with the distance on it.
+        draw_line(flag.x, flag.y - 70.0, flag.x, flag.y, 4.0, gold);
+        let label = format!("RECORD {:.0} m", e.record);
+        let w = theme::measure_bold(&label, 14.0) + 20.0;
+        let r = Rect::new(flag.x + 2.0, flag.y - 70.0, w, 28.0);
+        draw_rectangle(r.x, r.y, r.w, r.h, Color::new(0.08, 0.06, 0.02, 0.75));
+        draw_rectangle_lines(r.x, r.y, r.w, r.h, 2.0, gold);
+        theme::text_bold(&label, r.x + 10.0, r.y + 19.0, 14.0, gold);
     }
 
     /// Distance, record and zone (screen pass, under the counters).
     pub(super) fn draw_endless_hud(&self, top: f32) {
         let Some(e) = &self.endless else { return };
         let zone = ZONES.get(e.zone).map_or("", |z| z.name);
-        let line = format!("{:.0} m   ·   best {:.0} m   ·   {zone}", e.distance(), self.s.sonic_best);
+        let line = format!("{:.0} m   ·   record {:.0} m   ·   {zone}", e.distance(), self.s.sonic_best);
         let y = top + 100.0;
         theme::text_bold(&line, 18.0, y + 2.0, 15.0, Color::new(0.0, 0.0, 0.0, 0.6));
         theme::text_bold(&line, 16.0, y, 15.0, Color::new(0.85, 0.95, 1.0, 1.0));
@@ -569,88 +470,6 @@ impl App {
             draw_rectangle(0.0, sh * 0.4, sw, 90.0, Color::new(0.0, 0.0, 0.0, 0.6 * a));
             let msg = format!("RUN OVER  ·  {:.0} m", e.distance());
             theme::text_bold_centered(&msg, sw / 2.0, sh * 0.4 + 52.0, 36.0, Color::new(1.0, 0.88, 0.2, a));
-        }
-    }
-}
-
-/// Build one stretch of kind `kind` from design x = 0; returns its width.
-fn build(b: &mut Builder, kind: u32, zone: &Zone, rng: &mut Rng) -> f32 {
-    let plank = Material { flammable: false, bounce: 0.1, friction: 0.6, ..Material::DEFAULT };
-    let ring_row = |b: &mut Builder, x: f32, y: f32, n: usize| {
-        for k in 0..n {
-            b.ring(x + k as f32 * 36.0, y);
-        }
-    };
-    match kind {
-        // Flat ground and a row of rings.
-        0 => {
-            ring_row(b, 300.0, FLOOR - 40.0, 6);
-            900.0
-        }
-        // Two rolling hills, rings along their tops.
-        1 => {
-            let h = rng.range(50.0, 95.0);
-            for start in [0.0f32, 700.0] {
-                let pts: Vec<(f32, f32)> = (0..=35)
-                    .map(|i| {
-                        let x = i as f32 / 35.0 * 700.0;
-                        let y = FLOOR + 5.0 - (h + 5.0) * (std::f32::consts::PI * x / 700.0).sin().powi(2);
-                        (start + x, y)
-                    })
-                    .collect();
-                b.stroke(&pts, 16.0, zone.edge, true, plank);
-                for k in 0..5 {
-                    let x = 220.0 + k as f32 * 65.0;
-                    let y = FLOOR - h * (std::f32::consts::PI * x / 700.0).sin().powi(2) - 45.0;
-                    b.ring(start + x, y);
-                }
-            }
-            1400.0
-        }
-        // A dash panel and a loop with rings round the inside.
-        2 => {
-            let dash = Material { conveyor: 20.0, flammable: false, ..Material::DEFAULT };
-            b.stroke(&[(150.0, FLOOR - 3.0), (260.0, FLOOR - 3.0)], 8.0, CORAL, true, dash);
-            let r = 110.0;
-            b.sonic_loop(500.0, FLOOR - r, r, zone.ground);
-            for k in 0..8 {
-                let a = (k as f32 / 8.0 * 360.0).to_radians();
-                b.ring(500.0 + a.cos() * (r - 42.0), FLOOR - r + a.sin() * (r - 42.0));
-            }
-            ring_row(b, 140.0, FLOOR - 40.0, 4);
-            1000.0
-        }
-        // A ramp to fly off, rings in the air.
-        3 => {
-            let top = FLOOR - rng.range(60.0, 100.0);
-            b.wall(&[(100.0, FLOOR + 4.0), (380.0, top)], zone.ground);
-            for k in 0..7 {
-                let t = k as f32 / 6.0;
-                b.ring(470.0 + t * 420.0, top - 120.0 - 160.0 * t * (1.0 - t) * 2.0);
-            }
-            1150.0
-        }
-        // A spring up to a platform full of rings (or run on underneath).
-        4 => {
-            let spring = Material { bounce: 1.0, flammable: false, ..Material::DEFAULT };
-            b.stroke(&[(150.0, FLOOR - 4.0), (205.0, FLOOR - 4.0)], 10.0, CORAL, true, spring);
-            let y = FLOOR - 250.0;
-            b.wall(&[(260.0, y), (680.0, y)], WOOD);
-            ring_row(b, 300.0, y - 40.0, 10);
-            for k in 0..3 {
-                b.ring(178.0, FLOOR - 120.0 - k as f32 * 45.0);
-            }
-            1050.0
-        }
-        // Walls to roll through (curl up!) and a rock to jump, rings
-        // between them: nothing that falls or rolls about.
-        _ => {
-            b.breakable_wall(380.0, FLOOR);
-            ring_row(b, 450.0, FLOOR - 40.0, 3);
-            b.breakable_wall(600.0, FLOOR);
-            b.rock(1060.0, FLOOR);
-            ring_row(b, 680.0, FLOOR - 40.0, 6);
-            1200.0
         }
     }
 }
@@ -683,26 +502,44 @@ mod tests {
     #[test]
     fn nothing_on_the_course_falls_or_rolls_about() {
         let zone = &ZONES[0];
-        for kind in 0..=5 {
+        let look = Look { ground: zone.ground, edge: zone.edge };
+        let mut course = Course::new(7);
+        let mut seen = std::collections::HashSet::new();
+        for i in 0..200 {
             let mut b = Builder::at(0.0, 1440.0);
-            build(&mut b, kind, zone, &mut Rng(7));
-            assert!(b.scene.objects.iter().all(|o| o.pinned), "stretch {kind} has something loose");
+            let s = course.section(&mut b, 0.0, &look, i / 10);
+            seen.extend(s.feature);
+            assert!(b.scene.objects.iter().all(|o| o.pinned), "{:?} has something loose", s.feature);
         }
-        let mut b = Builder::at(0.0, 1440.0);
-        build(&mut b, 5, zone, &mut Rng(7));
-        let spec = b.scene.game.expect("walls and a rock");
-        assert_eq!((spec.walls.len(), spec.rocks.len()), (2, 1));
+        assert_eq!(seen.len(), procedural::Feature::ALL.len(), "every feature was tried");
     }
 
     #[test]
-    fn a_seed_makes_the_same_course_again() {
-        let (mut a, mut b) = (Rng(42), Rng(42));
-        let xs: Vec<u32> = (0..20).map(|_| a.below(5)).collect();
-        let ys: Vec<u32> = (0..20).map(|_| b.below(5)).collect();
-        assert_eq!(xs, ys);
-        let mut c = Rng(43);
-        assert!((0..20).map(|_| c.below(5)).collect::<Vec<_>>() != xs);
-        let r = a.range(2.0, 3.0);
-        assert!((2.0..3.0).contains(&r));
+    fn the_record_is_marked_where_the_best_run_ended() {
+        let e = Endless {
+            next: 0.0,
+            start: 1000.0,
+            stretches: VecDeque::new(),
+            made: 0,
+            course: Course::new(1),
+            reached: 1000.0,
+            zone: 0,
+            before: (Weather::Clear, false, false, 0.0, BorderMode::Open),
+            sky_from: LevelSky::DAY,
+            sky_t: 1.0,
+            lanterns: VecDeque::from([vec2(1500.0, 600.0)]),
+            record: 150.0,
+            passed: false,
+            over: None,
+        };
+        assert_eq!(e.record_x(), Some(1000.0 + 150.0 * PPM));
+        // Everything moves back with the world.
+        let mut moved = Endless { lanterns: e.lanterns.clone(), course: e.course.clone(), ..e };
+        moved.shift(vec2(400.0, -120.0));
+        assert_eq!(moved.record_x(), Some(600.0 + 150.0 * PPM));
+        assert_eq!(moved.lanterns[0], vec2(1100.0, 720.0));
+        let e = moved;
+        let short = Endless { record: 12.0, ..e };
+        assert_eq!(short.record_x(), None, "not for a run that hardly began");
     }
 }

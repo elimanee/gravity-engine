@@ -12,6 +12,7 @@ use crate::library::acts;
 use crate::sonic::sheet::{self, detect_sprites, find_sprite, Anim, Editable, Owner, Pic, Repeat, Turn, FRONT_FPS};
 use crate::sonic::{body_radii, Character};
 use crate::sonic::{maker, regions, zone};
+use crate::ui::scale;
 use crate::ui::theme::*;
 use crate::ui::widgets::clip;
 
@@ -44,9 +45,20 @@ const COMMON: &[(&str, &str)] = &[
     ("victory", "Past the goal, standing still"),
 ];
 
-/// Each character's own animations.
-fn extras(c: Character) -> &'static [(&'static str, &'static str)] {
-    match c {
+/// Each character's own animations (a made-up one's, its moves').
+fn extras(c: Character) -> Vec<(&'static str, &'static str)> {
+    if c.is_custom() {
+        let mut out: Vec<(&'static str, &'static str)> = vec![];
+        for b in c.kit().blocks {
+            for &a in b.ability.animations() {
+                if !out.iter().any(|(n, _)| *n == a.0) {
+                    out.push(a);
+                }
+            }
+        }
+        return out;
+    }
+    let own: &[(&str, &str)] = match c {
         Character::Sonic => &[],
         Character::Tails => &[("fly", "Flying (Space in the air)"), ("fly_tired", "Flying, tired out")],
         Character::Knuckles => &[
@@ -62,7 +74,9 @@ fn extras(c: Character) -> &'static [(&'static str, &'static str)] {
             ("chase", "Hunting you (Halloween act)"),
             ("laugh", "Laughing after catching you"),
         ],
-    }
+        Character::Custom(_) => &[],
+    };
+    own.to_vec()
 }
 
 /// Animations drawn with the character's centre in the middle of the
@@ -133,6 +147,8 @@ pub(super) enum Ask {
     OpenSheet(Owner),
     /// Play the character as edited.
     Try,
+    /// How the zone's tileset makes the ground (the terrain editor).
+    Terrain,
     /// Make a sheet of this character: as the game draws it, or (true)
     /// from the pictures its sheet uses.
     Generate(Character, bool),
@@ -220,6 +236,7 @@ enum Handle {
 enum Cmd {
     Owner(Owner),
     OpenSheet,
+    Terrain,
     Generate,
     Grid,
     Import,
@@ -599,13 +616,13 @@ fn pace(fps: Option<f32>) -> String {
 
 impl RegionEditor {
     pub fn new(owner: Owner, available: Vec<Owner>, mut sheet: Editable) -> Self {
-        let own: &[(&str, &str)] = match owner {
+        let own: Vec<(&str, &str)> = match owner {
             Owner::Char(c) => extras(c),
-            Owner::Zone => &[],
+            Owner::Zone => vec![],
         };
         let listed = if owner == Owner::Zone { zone::TILES } else { COMMON };
         let mut names: Vec<(String, &'static str)> =
-            listed.iter().chain(own).map(|&(n, what)| (n.to_string(), what)).collect();
+            listed.iter().chain(own.iter()).map(|&(n, what)| (n.to_string(), what)).collect();
         let mut more: Vec<String> =
             sheet.anims.keys().filter(|k| !names.iter().any(|(n, _)| n == *k)).cloned().collect();
         more.sort();
@@ -1405,7 +1422,7 @@ impl RegionEditor {
 
     fn layout(&self) -> Layout {
         let (top, view) = layout_parts();
-        let sw = screen_width();
+        let sw = scale::width();
         let left = Rect::new(12.0, view.y, 180.0, view.h);
         let list = Rect::new(left.x, left.y, left.w, left.h - SHEET_BOX - 8.0);
         let sheet_box = Rect::new(left.x, left.bottom() - SHEET_BOX, left.w, SHEET_BOX);
@@ -1417,9 +1434,13 @@ impl RegionEditor {
         };
         // The characters, after the title.
         let mut x = 16.0 + measure_bold("Sprite regions", 18.0) + 24.0;
-        for o in Owner::ALL {
-            push(Rect::new(x, 10.0, 70.0, 32.0), o.short(), Cmd::Owner(o), o == self.owner, true);
-            x += 75.0;
+        // A made-up character edited comes after the others.
+        let mine = matches!(self.owner, Owner::Char(c) if c.is_custom()).then_some(self.owner);
+        let step = if mine.is_some() { 66.0 } else { 75.0 };
+        for o in Owner::ALL.into_iter().chain(mine) {
+            let label = crate::ui::library::fit(o.short(), step - 12.0, 13.0);
+            push(Rect::new(x, 10.0, step - 5.0, 32.0), &label, Cmd::Owner(o), o == self.owner, true);
+            x += step;
         }
         let mut x = top.w - 16.0;
         let dirty = self.dirty();
@@ -1457,8 +1478,12 @@ impl RegionEditor {
         });
         let half = (b.w - 26.0) / 2.0;
         push(Rect::new(b.x + 10.0, b.y + 126.0, half, 26.0), "Open…", Cmd::OpenSheet, false, true);
-        let generates = self.character().is_some();
-        push(Rect::new(b.x + 16.0 + half, b.y + 126.0, half, 26.0), "Generate…", Cmd::Generate, false, generates);
+        if self.owner == Owner::Zone {
+            push(Rect::new(b.x + 16.0 + half, b.y + 126.0, half, 26.0), "Terrain…", Cmd::Terrain, false, true);
+        } else {
+            let generates = self.character().is_some();
+            push(Rect::new(b.x + 16.0 + half, b.y + 126.0, half, 26.0), "Generate…", Cmd::Generate, false, generates);
+        }
         push(Rect::new(b.x + 10.0, b.y + 158.0, half, 26.0), "Grid", Cmd::Grid, self.grid.is_some(), true);
         push(Rect::new(b.x + 16.0 + half, b.y + 158.0, half, 26.0), "Import…", Cmd::Import, false, true);
         push(Rect::new(b.x + 10.0, b.y + 190.0, half, 26.0), "Paint", Cmd::Paint, self.paint.is_some(), true);
@@ -1688,7 +1713,7 @@ impl RegionEditor {
 
     /// The window and its buttons.
     fn maker_layout(&self) -> (Rect, Vec<MakerButton>) {
-        let (sw, sh) = (screen_width(), screen_height());
+        let (sw, sh) = (scale::width(), scale::height());
         let w = 480.0;
         let mut items: Vec<(String, String, MakerCmd, bool)> = vec![];
         match &self.maker {
@@ -1778,7 +1803,7 @@ impl RegionEditor {
 
     fn draw_maker(&self, m: Vec2) {
         let (panel, buttons) = self.maker_layout();
-        draw_rectangle(0.0, 0.0, screen_width(), screen_height(), Color::new(0.0, 0.0, 0.0, 0.55));
+        draw_rectangle(0.0, 0.0, scale::width(), scale::height(), Color::new(0.0, 0.0, 0.0, 0.55));
         theme::panel(panel, 1.0);
         let (title, about) = match &self.maker {
             Some(Maker::Choose(c)) => (
@@ -1913,6 +1938,7 @@ impl RegionEditor {
             Cmd::GridCancel => self.grid = None,
             Cmd::OpenSheet => return self.leave(Ask::OpenSheet(self.owner)),
             Cmd::Try => return Some(Ask::Try),
+            Cmd::Terrain => return Some(Ask::Terrain),
             Cmd::Save => return Some(Ask::Save),
             Cmd::Close => return self.leave(Ask::Close),
             Cmd::Undo => self.undo(),
@@ -2448,9 +2474,10 @@ impl RegionEditor {
     fn draw_top(&self) {
         text_bold("Sprite regions", 16.0, baseline(22.0, 18.0), 18.0, TEXT);
         let (w, h) = self.sheet.image.dimensions();
-        let mark = if self.dirty() { "  ·  unsaved" } else { "" };
-        let new = if self.sheet.known { "" } else { "  ·  new to the game" };
-        let line = format!("{}  ·  {w} × {h}{new}{mark}", self.sheet.name);
+        let mark = if self.dirty() { "unsaved  ·  " } else { "" };
+        let line = format!("{mark}{}  ·  {w} × {h}", self.sheet.name);
+        let room = measure_bold("Sprite regions", 18.0) + 18.0;
+        let line = crate::ui::widgets::cut(&line, room, 11.0);
         text(&line, 16.0, baseline(41.0, 11.0), 11.0, TEXT_MUTED);
     }
 
@@ -2466,7 +2493,7 @@ impl RegionEditor {
             "Right-drag pan",
             "T: try it",
         ];
-        let room = screen_width() - 32.0;
+        let room = scale::width() - 32.0;
         let mut line = String::new();
         for p in parts {
             let next = if line.is_empty() { p.to_string() } else { format!("{line}  ·  {p}") };
@@ -2475,7 +2502,7 @@ impl RegionEditor {
             }
             line = next;
         }
-        text(&line, 16.0, baseline(screen_height() - 17.0, 11.0), 11.0, TEXT_MUTED);
+        text(&line, 16.0, baseline(scale::height() - 17.0, 11.0), 11.0, TEXT_MUTED);
     }
 
     fn draw_list(&self, list: Rect, m: Vec2) {
@@ -2983,7 +3010,7 @@ fn draw_stepper(s: &Stepper, m: Vec2) {
 
 /// The top bar and the sheet view (the rest is laid out around them).
 fn layout_parts() -> (Rect, Rect) {
-    let (sw, sh) = (screen_width(), screen_height());
+    let (sw, sh) = (scale::width(), scale::height());
     let (y, bottom) = (60.0, sh - 34.0);
     let top = Rect::new(0.0, 0.0, sw, 52.0);
     let view = Rect::new(204.0, y, (sw - 284.0 - 12.0 - 204.0).max(100.0), bottom - y);
@@ -3004,12 +3031,17 @@ impl App {
     /// Open the sprite region editor on `c`'s sheet (else the character
     /// played, else the first with a sheet; with none, ask for one).
     pub(super) fn open_regions(&mut self, c: Option<Owner>) {
-        let available: Vec<Owner> = Owner::ALL.into_iter().filter(|&o| sheet::has_sheet(o)).collect();
+        let customs = Character::every().into_iter().filter(|c| c.is_custom()).map(Owner::Char);
+        let available: Vec<Owner> = Owner::ALL.into_iter().chain(customs).filter(|&o| sheet::has_sheet(o)).collect();
         let wanted = c.unwrap_or(Owner::Char(self.s.character));
         let c = if available.contains(&wanted) {
             wanted
         } else if let (None, Some(&first)) = (c, available.first()) {
             first
+        } else if let Owner::Char(who) = wanted {
+            // No sheet of theirs yet: ask whether to make one or choose one.
+            self.sheet_prompt = Some(who);
+            return;
         } else {
             self.choose_sheet(wanted);
             return;
@@ -3021,8 +3053,94 @@ impl App {
         }
     }
 
+    /// A character has no sheet: make one from the game's own drawing of
+    /// them, choose a picture, or leave it (over the whole screen).
+    pub(super) fn sheet_prompt_frame(&mut self) {
+        use crate::ui::library::wrap;
+        use crate::ui::widgets::draw_button;
+        let Some(who) = self.sheet_prompt else { return };
+        let _page = scale::Page::new(700.0, 480.0, 1.5);
+        clear_background(Color::new(0.05, 0.05, 0.09, 1.0));
+        let (w, h) = (scale::width(), scale::height());
+        let p = Rect::new((w - 560.0) / 2.0, (h - 230.0) / 2.0, 560.0, 230.0);
+        panel(p, 1.0);
+        text_bold(&format!("{} has no sprite sheet yet", who.label()), p.x + 24.0, p.y + 42.0, 20.0, TEXT);
+        let about = format!(
+            "The sprite region editor works on a sheet of pictures. Make one from the game's own drawing of {} \
+             (ready to play, to lay out again or to paint over), or choose a picture of yours.",
+            who.label()
+        );
+        for (k, line) in wrap(&about, p.w - 48.0, 14.0).iter().enumerate() {
+            text(line, p.x + 24.0, p.y + 76.0 + k as f32 * 20.0, 14.0, TEXT_DIM);
+        }
+        let mouse = Input::gather().mouse;
+        let y = p.y + p.h - 58.0;
+        let buttons = [
+            (Rect::new(p.x + 24.0, y, 150.0, 34.0), "Make one"),
+            (Rect::new(p.x + 186.0, y, 190.0, 34.0), "Choose a picture…"),
+            (Rect::new(p.x + p.w - 124.0, y, 100.0, 34.0), "Cancel"),
+        ];
+        let mut chosen = None;
+        for (k, (r, label)) in buttons.iter().enumerate() {
+            let over = r.contains(mouse);
+            draw_button(*r, label, over, k == 0, 1.0);
+            if over && is_mouse_button_pressed(MouseButton::Left) {
+                chosen = Some(k);
+            }
+        }
+        if is_key_pressed(KeyCode::Enter) {
+            chosen = Some(0);
+        }
+        if is_key_pressed(KeyCode::Escape) {
+            chosen = Some(2);
+        }
+        match chosen {
+            Some(0) => {
+                self.sheet_prompt = None;
+                self.make_first_sheet(who);
+            }
+            Some(1) => {
+                self.sheet_prompt = None;
+                self.choose_sheet(Owner::Char(who));
+            }
+            Some(_) => self.sheet_prompt = None,
+            None => {}
+        }
+        let dt = get_frame_time();
+        self.toasts.update(dt);
+        self.toasts.draw(0.0, &[], dt);
+    }
+
+    /// `c`'s first sheet, made from the game's own drawing of them, then
+    /// the editor on it.
+    fn make_first_sheet(&mut self, c: Character) {
+        let made = maker::from_drawing(c);
+        match self.keep_made(c, &made).and_then(|png| sheet::Sheet::install_for(&png, c)) {
+            Ok(_) => {
+                self.toasts.success(format!("{}'s sheet made from the game's drawing", c.label()));
+                self.sonic_sheet_tried = true;
+                self.load_sonic_sheet();
+                self.open_regions(Some(Owner::Char(c)));
+            }
+            Err(e) => self.toasts.error(format!("Could not make the sheet: {e}")),
+        }
+    }
+
+    /// A sheet just made, kept with its regions among the pictures: where.
+    pub(super) fn keep_made(&self, c: Character, made: &maker::Made) -> Result<std::path::PathBuf, String> {
+        let dir = config::screenshot_dir().ok_or("no folder to keep the sheet in")?;
+        let stem = format!("{}-sheet", crate::sonic::custom::slug(c.short()));
+        let free = (1..).map(|k| if k == 1 { stem.clone() } else { format!("{stem}-{k}") });
+        let name = free.take(999).find(|n| !dir.join(format!("{n}.png")).exists()).ok_or("too many sheets")?;
+        let (png, json) = (dir.join(format!("{name}.png")), dir.join(format!("{name}.regions.json")));
+        std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+        made.image.save(&png).map_err(|e| e.to_string())?;
+        std::fs::write(&json, made.regions.to_json()).map_err(|e| e.to_string())?;
+        Ok(png)
+    }
+
     /// Choose any picture to be `c`'s sheet, then edit it.
-    fn choose_sheet(&mut self, c: Owner) {
+    pub(super) fn choose_sheet(&mut self, c: Owner) {
         let types = ["png", "PNG", "webp", "WEBP", "gif", "GIF", "bmp", "BMP", "jpg", "JPG", "jpeg", "JPEG"];
         let Some(path) = FileDialog::new().add_filter("Sprite sheet", &types).pick_file() else { return };
         match sheet::Sheet::install_for(&path, c) {
@@ -3077,14 +3195,9 @@ impl App {
         }
     }
 
-    /// Into the editor from the command line (`--sprite-regions`).
-    pub fn edit_regions(&mut self, c: Option<Owner>) {
-        self.open_regions(c);
-    }
-
     /// A frame of the editor, over the whole screen.
     pub(super) fn regions_frame(&mut self, dt: f32) {
-        set_default_camera();
+        let _page = scale::Page::new(1100.0, 690.0, 1.3);
         let mut input = Input::gather();
         let Some(ed) = self.regions.as_mut() else { return };
         let ask = ed.frame(dt, &mut input);
@@ -3101,6 +3214,7 @@ impl App {
             Some(Ask::Open(c)) => self.open_regions(Some(c)),
             Some(Ask::OpenSheet(c)) => self.choose_sheet(c),
             Some(Ask::Try) => self.try_regions(),
+            Some(Ask::Terrain) => self.open_terrain(),
             Some(Ask::Generate(c, from_sheet)) => self.generate_sheet(c, from_sheet),
             Some(Ask::UseGenerated(c)) => self.use_generated(c),
             Some(Ask::Import) => self.import_pictures(),
@@ -3129,7 +3243,7 @@ impl App {
             self.toasts.error("No folder to keep the sheet in");
             return;
         };
-        let stem = format!("{}-sheet", c.short().to_lowercase());
+        let stem = format!("{}-sheet", crate::sonic::custom::slug(c.short()));
         let free = (1..).map(|k| if k == 1 { stem.clone() } else { format!("{stem}-{k}") });
         let Some(name) = free.take(999).find(|n| !dir.join(format!("{n}.png")).exists()) else { return };
         let (png, json) = (dir.join(format!("{name}.png")), dir.join(format!("{name}.regions.json")));
@@ -3187,28 +3301,9 @@ impl App {
             return;
         }
         let (owner, edited) = (ed.owner, ed.sheet.sheet());
-        let water =
-            self.s.water.then_some(scene::SceneWater { level: self.s.water_level, density: self.s.water_density });
-        let mut sc = scene::capture(&self.world, &self.objects, &self.links, &self.zones, water);
-        sc.gadgets = scene::capture_gadgets(&self.objects, &self.gadgets);
-        sc.night = Some(self.s.night);
-        sc.weather = Some(self.s.weather);
-        sc.world_size = Some(self.s.world_size);
-        sc.sonic =
-            self.sonic.as_ref().filter(|_| self.game.is_none()).map(|r| to_phys(r.sonic.pos.x, r.sonic.pos.y).into());
-        self.region_test = Some(RegionTest {
-            scene: sc,
-            world_size: self.s.world_size,
-            character: self.s.character,
-            camera: (self.camera.center, self.camera.zoom),
-            act: self.act,
-            level: self.level.clone(),
-        });
+        self.region_test = Some(self.scene_to_come_back_to());
         // Every sheet as saved, but this one as edited.
-        if !self.sonic_sheet_tried {
-            self.sonic_sheet_tried = true;
-            self.load_sonic_sheet();
-        }
+        self.sonic_sheets_once();
         match owner {
             Owner::Char(c) => {
                 self.sonic_sheet.set(c, edited);
@@ -3233,9 +3328,40 @@ impl App {
         self.toasts.info(format!("{what}{whom}  ·  Esc: back to the editor"));
     }
 
+    /// What is played now, to come back to after trying something.
+    pub(super) fn scene_to_come_back_to(&self) -> RegionTest {
+        let water =
+            self.s.water.then_some(scene::SceneWater { level: self.s.water_level, density: self.s.water_density });
+        let mut sc = scene::capture(&self.world, &self.objects, &self.links, &self.zones, water);
+        sc.gadgets = scene::capture_gadgets(&self.objects, &self.gadgets);
+        sc.night = Some(self.s.night);
+        sc.weather = Some(self.s.weather);
+        sc.world_size = Some(self.s.world_size);
+        sc.sonic =
+            self.sonic.as_ref().filter(|_| self.game.is_none()).map(|r| to_phys(r.sonic.pos.x, r.sonic.pos.y).into());
+        RegionTest {
+            scene: sc,
+            world_size: self.s.world_size,
+            character: self.s.character,
+            camera: (self.camera.center, self.camera.zoom),
+            act: self.act,
+            level: self.level.clone(),
+        }
+    }
+
     /// Esc while trying: back to the editor and the scene as it was.
     pub(super) fn end_region_test(&mut self) {
         let Some(t) = self.region_test.take() else { return };
+        self.come_back_to(t);
+        // The sheets as saved again.
+        self.load_sonic_sheet();
+        if let Some(ed) = self.regions.as_mut() {
+            ed.fresh = true;
+        }
+    }
+
+    /// Back to what was played before trying something.
+    pub(super) fn come_back_to(&mut self, t: RegionTest) {
         self.stop_game();
         self.sonic = None;
         self.s.character = t.character;
@@ -3254,11 +3380,6 @@ impl App {
             }
         }
         self.paused = false;
-        // The sheets as saved again.
-        self.load_sonic_sheet();
-        if let Some(ed) = self.regions.as_mut() {
-            ed.fresh = true;
-        }
     }
 
     /// While trying: how to come back.
@@ -3272,7 +3393,7 @@ impl App {
             c => format!("Trying {} sprites as edited  ·  Esc: back to the editor", whose(c)),
         };
         let w = measure(&s, 13.0) + 28.0;
-        let r = Rect::new((screen_width() - w) / 2.0, screen_height() - 52.0, w, 32.0);
+        let r = Rect::new((scale::width() - w) / 2.0, scale::height() - 52.0, w, 32.0);
         rrect(r, 10.0, alpha(SURFACE, 0.92));
         rrect_lines(r, 10.0, 1.0, BORDER_HI);
         text_centered(&s, r.x + r.w / 2.0, r.y + r.h / 2.0, 13.0, TEXT);

@@ -4,6 +4,7 @@
 
 use super::*;
 use crate::audio::music::Jingle;
+use crate::audio::pack::Cue;
 use crate::audio::sfx::Sound;
 use crate::game::{art as game_art, Effect, Game, LevelSpec, MonitorKind, Phase};
 use rapier2d::prelude::ColliderHandle;
@@ -112,9 +113,14 @@ impl App {
     pub(super) fn game_effects(&mut self, fx: Vec<Effect>) {
         for e in fx {
             match e {
+                Effect::MonitorShot(collider) => {
+                    let Some(game) = self.game.as_mut() else { continue };
+                    let fx = game.open_monitor(&mut self.world, collider);
+                    self.game_effects(fx);
+                }
                 Effect::EnemyDown { at, score } => {
                     self.boom(at, BoomKind::Puff);
-                    self.sound(Sound::Boom, at, 0.35);
+                    self.cue(Cue::Badnik, at, 0.35);
                     if self.s.effects {
                         self.effects.debris(at, 18.0, Color::new(0.7, 0.72, 0.8, 1.0));
                         self.effects.dust(at, 6.0);
@@ -123,23 +129,23 @@ impl App {
                     self.pad.rumble(0.3, 0.1);
                 }
                 Effect::Hurt(at) => {
-                    self.sound(Sound::Hurt, at, 0.6);
+                    self.cue(Cue::Hurt, at, 0.6);
                     self.pad.rumble(0.7, 0.3);
                 }
-                Effect::RingsLost(at) => self.sound(Sound::Scatter, at, 0.6),
+                Effect::RingsLost(at) => self.cue(Cue::RingLoss, at, 0.6),
                 Effect::RingCaught(at) => {
                     self.boom(at, BoomKind::Sparkle);
-                    self.sound(Sound::Ring, at, 0.4);
+                    self.cue(Cue::Ring, at, 0.4);
                 }
                 Effect::ShieldLost(at) => self.sound(Sound::Pop, at, 0.6),
                 Effect::Crumble(at) => {
-                    self.sound(Sound::Hit { size: 60.0, hard: 0.1 }, at, 0.5);
+                    self.cue(Cue::Crumble, at, 0.5);
                     if self.s.effects {
                         self.effects.dust(at, 8.0);
                     }
                 }
                 Effect::WallBroken(at) => {
-                    self.sound(Sound::Shatter, at, 0.7);
+                    self.cue(Cue::WallSmash, at, 0.7);
                     self.pad.rumble(0.5, 0.15);
                     if self.s.effects {
                         self.effects.debris(at, 40.0, Color::new(0.78, 0.45, 0.16, 1.0));
@@ -147,13 +153,14 @@ impl App {
                     }
                 }
                 Effect::Died(at) => {
-                    self.sound(Sound::Hurt, at, 0.8);
+                    let drowned = self.sonic.as_ref().is_some_and(|r| r.sonic.drowned);
+                    self.cue(if drowned { Cue::Drown } else { Cue::Death }, at, 0.8);
                     self.pad.rumble(1.0, 0.5);
                     self.cancel_jingle(Jingle::Drowning);
                 }
                 Effect::Monitor(kind, at) => {
                     self.boom(at, BoomKind::Puff);
-                    self.sound(Sound::Pop, at, 0.7);
+                    self.cue(Cue::Monitor, at, 0.7);
                     if self.s.effects {
                         self.effects.debris(at, 16.0, Color::new(0.7, 0.75, 0.85, 1.0));
                     }
@@ -168,8 +175,10 @@ impl App {
                     if self.game_sprites.is_none() {
                         self.popups.push(Popup { at, text: msg.to_string(), age: 0.0 });
                     }
-                    if kind == MonitorKind::Rings {
-                        self.sound(Sound::Ring, at, 0.5);
+                    match kind {
+                        MonitorKind::Rings => self.cue(Cue::Ring, at, 0.5),
+                        MonitorKind::Shield => self.cue(Cue::Shield, at, 0.6),
+                        _ => {}
                     }
                 }
                 Effect::ExtraLife => {
@@ -180,8 +189,9 @@ impl App {
                     }
                     self.toasts.success("1-up!");
                 }
-                Effect::Post(at) => self.sound(Sound::Post, at, 0.6),
-                Effect::Goal(at) => self.sound(Sound::Spring, at, 0.4),
+                Effect::Post(at) => self.cue(Cue::Checkpoint, at, 0.6),
+                Effect::Goal(at) => self.cue(Cue::Signpost, at, 0.4),
+                Effect::Tallied => self.cue(Cue::Tally, vec2(screen_width() / 2.0, 0.0), 0.6),
                 Effect::Cleared => {
                     if self.s.sonic_music {
                         self.play_jingle(Jingle::ActClear);
@@ -192,31 +202,31 @@ impl App {
                 Effect::Shot(at) => self.sound(Sound::Shot, at, 0.25),
                 Effect::BombBlast(at) | Effect::Explosion(at) => {
                     self.boom(at, BoomKind::Fire);
-                    self.sound(Sound::Boom, at, 0.4);
+                    self.cue(Cue::Explosion, at, 0.4);
                     if self.s.effects {
                         self.effects.debris(at, 22.0, Color::new(1.0, 0.6, 0.2, 1.0));
                         self.effects.smoke(at, 18.0, 0.2);
                     }
                 }
                 Effect::BossHit(at) => {
-                    self.sound(Sound::Clang, at, 0.8);
+                    self.cue(Cue::BossHit, at, 0.8);
                     self.pad.rumble(0.8, 0.2);
                     if self.s.effects {
                         self.effects.sparks(at, vec2(0.0, -1.0), 14.0);
                     }
                 }
                 Effect::BossBeaten(at) => {
-                    self.sound(Sound::Boom, at, 0.9);
+                    self.cue(Cue::Explosion, at, 0.9);
                     self.toasts.success("The boss is beaten!  ·  on to the goal");
                 }
                 Effect::Respawned(at) => {
                     self.camera.center = at;
                 }
                 Effect::Swoop(at) => self.sound(Sound::Skid, at, 0.3),
-                Effect::AirWarning(at) => self.sound(Sound::Chime, at, 0.6),
+                Effect::AirWarning(at) => self.cue(Cue::AirWarning, at, 0.6),
                 Effect::Drowning => self.play_jingle(Jingle::Drowning),
                 Effect::Breathe(at) => {
-                    self.sound(Sound::Gulp, at, 0.6);
+                    self.cue(Cue::Bubble, at, 0.6);
                     self.cancel_jingle(Jingle::Drowning);
                     if self.s.effects {
                         self.effects.splash(at, 0.3);
@@ -234,7 +244,7 @@ impl App {
                     self.pad.rumble(0.9, 0.4);
                 }
                 Effect::GiantRing(at) => {
-                    self.sound(Sound::Warp, at, 0.7);
+                    self.cue(Cue::GiantRing, at, 0.7);
                     self.toasts.success("A giant ring!  ·  a special stage after the tally");
                 }
                 Effect::GameOver => {
@@ -288,7 +298,7 @@ impl App {
         if let Some(g) = &self.game {
             let best = self.s.act_scores.entry(g.spec.name.clone()).or_insert(0);
             *best = (*best).max(g.score);
-            let _ = self.s.save();
+            self.keep_settings();
         }
         // Through the giant ring first.
         let next = self.next_act();
@@ -423,8 +433,13 @@ impl App {
         line("RINGS", g.rings.to_string(), top + 72.0, g.rings == 0);
         if !g.endless {
             let y = screen_height() - 24.0;
-            if !self.game_sprites.as_ref().is_some_and(|sp| sp.face(self.player(), vec2(30.0, y - 6.0), 28.0)) {
-                draw_circle(30.0, y - 6.0, 13.0, Color::new(0.12, 0.36, 0.9, 1.0));
+            let who = self.player();
+            // The sheets' faces are the built-in characters'.
+            let face = !who.is_custom()
+                && self.game_sprites.as_ref().is_some_and(|sp| sp.face(who, vec2(30.0, y - 6.0), 28.0));
+            if !face {
+                let [r, g, b] = who.colours().map_or_else(|| crate::sonic::art::base_colours(who)[0], |c| c[0]);
+                draw_circle(30.0, y - 6.0, 13.0, Color::from_rgba(r, g, b, 255));
                 draw_circle(34.0, y - 9.0, 4.0, WHITE);
             }
             theme::text_bold(&format!("×  {}", g.lives), 50.0, y, 20.0, WHITE);

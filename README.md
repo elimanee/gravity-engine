@@ -4,15 +4,61 @@ A 2D physics sandbox built with Rust, [macroquad](https://github.com/not-fl3/mac
 
 ![Rust](https://img.shields.io/badge/Rust-2021-orange?logo=rust)
 ![Static Badge](https://img.shields.io/badge/Claude-yes-green?logo=claude)
-![Version](https://img.shields.io/badge/version-3.5-8b78ff)
+![Version](https://img.shields.io/badge/version-3.7-8b78ff)
 
 **[Play it in your browser](https://elimanee.github.io/gravity-engine/)**, or [download it](#download) for Linux and Windows.
 
-![Title screen](docs/screenshots/title.png)
+![Title screen: the logo and the keys to begin with, and in the corner TuturuFR's cat, white with black lines on a red tile](docs/screenshots/title.png)
+
+The cat in the corner is the one of [tuturufr.com](https://tuturufr.com), its author's site. Click it.
 
 | Sandbox | Settings drawer (Space) | Tool picker (Tab) |
 |---|---|---|
 | ![Sandbox](docs/screenshots/sandbox.png) | ![Settings](docs/screenshots/settings.png) | ![Tools](docs/screenshots/tools.png) |
+
+## What's new in 3.7: the 3D sandbox, shadows, and a cat
+
+![The 3D sandbox at dusk: a spiral of coloured dominoes on a tiled floor, the outer turns already fallen, the wave of them going round, a block with a cat's face in the middle; below, the row of things to put down](docs/screenshots/3d-sandbox.png)
+
+- **The 3D sandbox** (Library → *3D*, or `--3d=sandbox`): 3D **without Sonic**. Fly about, **grab things with the mouse and throw them**, put down crates, balls, barrels, dominoes, planks, beach balls, steel balls, skittles and cat blocks, fire balls, blow things up, **stop time**, change the **gravity**. Five scenes to start from: a playground, a spiral of dominoes, bowling, a tower, an empty floor. `O` brings in **the character you play**, and takes them out again; it does in the 3D zone too, to fly over it.
+- **The 3D worlds look better**: the **sun casts shadows** of everything (`H` turns them off and on; they are dropped by themselves on a computer too slow for them), a sea with waves that glitter, islands, grass, flowers and palms, dust, sparks, smoke, and wind streaking past at speed. The camera can be **tilted and brought closer** (right-drag, the wheel, a controller's right stick).
+- **TuturuFR's cat**, from [tuturufr.com](https://tuturufr.com), signs both programs: on the title screen, the studio's first page, the help and the windows' icon. Click it. There is a block with it on in the 3D sandbox too.
+- **The studio and the game's panels fit any window**, whole in a small one and bigger in a large one, and the studio's **Sounds** page has a list to choose from, where your files can be dropped.
+- `Esc` in an act opens the library **with the act waiting** behind it; in the sandbox it asks to be pressed twice before it quits.
+- Fixed: a jump that sometimes did nothing in 3D on screens faster than 60 Hz, and the character falling through the ground when the window was resized during an act.
+
+## What's new in 3.6: the 3D mode, characters of your own and mechanisms
+
+| The endless 3D run | The 3D zone |
+|---|---|
+| ![Sonic, built from simple shapes, running on a green checkered road over the sea, his shadow beside him, through a line of rings; flowers and grass along the edges, two badniks and a loop ahead](docs/screenshots/3d-run.png) | ![Sonic and his shadow on an earth track in green hills, a block with a cat on it, a stack of crates and a big ball beside it, a loop with its shadow, a platform and palm trees beyond](docs/screenshots/3d-zone.png) |
+
+- **Sonic in 3D** (Library → *3D* or *Sonic* → *3D run* or *3D zone*, or `--3d=run` / `--3d=zone`), with the 2D game's physics carried over: the same acceleration, braking, friction, jump, rolling and spin dash, slopes that speed him up and slow him down, and the momentum rules (holding the way he goes keeps his speed over jumps and rolls). He runs along whatever is under his feet, **round loops and up walls** when he is fast enough, and turns smoothly so a bend keeps his speed. The camera follows him, and stands off to the side of a loop to show him all the way round. Every character plays, with their own move (Tails flies, Knuckles glides, Amy swings her hammer, Sonic.exe teleports).
+- **The 3D run**: an endless road over the sea, **a new one every run**, made as you go. It bends, climbs, dips and leans into its bends, with ramps over gaps, loops (coming out beside the way in), springs up to a higher road, dash panels, lines of rings and badniks. Holding forward alone follows the road; steer to pick up rings and dodge. Fall off and the run is over; your record is kept.
+- **The 3D zone**: green hills to roam freely, ringed by mountains, with a loop, ramps, platforms reached by springs, rings, badniks and trees, and **things to knock over**: a stack of crates, barrels and a big ball (3D physics with rapier3d). `N` drops another, `B` blows up everything near.
+- **Your own 3D models**: the characters, badniks, rings and springs can be drawn from a model pack made for *Sonic Robo Blast 2* (MD3 models, with their animations and their colours), put in your `sonic/` folder; see [3D models](#3d-models). Without one, they are built from simple shapes, as in the pictures. *(No models from any game are included.)*
+
+![The studio's page: three cards, Characters with three made-up characters running, Sprite regions with a sheet of Sonic's pictures, one of them boxed with its centre, and Sounds with a row of bars like a sound wave; under the middle one, buttons for Sonic, Tails, Knuckles, Amy, Exe and the zone, and under the first, TuturuFR's cat on its red tile](docs/screenshots/studio.png)
+
+- **The studio** (`gravity_studio`, beside the game): the character editor, the sprite region editor and the game's sounds are a program of their own, opened on a page to choose between them. The game's buttons for them (Library → Sonic → *Characters*, *Edit sprite regions…*) open it, and the game reads the characters, sheets and sounds again when it is closed. See [The studio](#the-studio).
+- **Sounds of your own for the Sonic game**: the jump, rings, springs, badniks, monitors, star posts, the signpost, the tally, drowning and the rest (27 sounds) can play from WAV files you provide. A rip of Sonic 1's sound effects, named by their sound test numbers (`S1_A0.wav`…), is **recognised as it is**: *Sonic sounds…* in the settings opens the studio's Sounds page, whose *Add sounds…* takes the WAVs or the zip they came in (or drop them on it), and 26 of the 27 play from it at once. The page lists them all, to listen to each and choose another file or the game's own. See [Your own sounds](#your-own-sounds). *(No sounds from any game are included.)*
+
+![The character editor: Ember, an orange character drawn like Knuckles, boosting in the preview; beside it its colours, its physics (faster, quicker, floatier in the air) and its four moves: an air dash and a glide on the jump button, a stomp and a boost on X, and it is a ring magnet](docs/screenshots/character-editor.png)
+
+- **Characters of your own** (in the studio, or Library → Sonic → *Characters*): give one a name, the look of a built-in character in **colours of your choosing**, how it runs and jumps (top speed, acceleration, jump, gravity, air control), and **up to eight moves to mix**, each on the jump button (in the air) or on `X`: a **double jump**, an **air dash**, a **homing attack** that goes for the nearest badnik or monitor (and bounces off it, ready for the next), a **stomp** straight down that breaks the badniks where it lands, something to **throw** that breaks badniks and monitors, Sonic Mania's **drop dash**, Sonic CD's **peel out**, Sonic 3's **insta-shield** and **bounce**, a **wall jump**, a **boost** with its gauge, and the built-in characters' own: flying, gliding (climbing or not), the hammer and the teleport. Each has its setting (how high, how fast, how far). They can also be a **ring magnet** and **breathe underwater**. The preview plays every move; **Try in 2D** and **Try in 3D** play the character as it is, saved or not, and `Esc` comes back. They play everywhere the others do: the acts, your levels, the endless run, the special stages, the sandbox and the 3D mode, chosen with *Yours* under *Play as* or `Shift+N`.
+- For a look of their own: **Make from drawing** makes them a sprite sheet from the game's drawing, in their colours, to paint over in the sprite region editor, or **Choose a picture…** takes any sheet; in 3D, any model of your model pack, by its name in `models.dat`, coloured like them. See [Characters of your own](#characters-of-your-own).
+
+![Chain reaction: a red ball on a button, its green wire to a piston that has lifted a door; a blue ball that went through a sensor's beam, its blue wire to a laser; the beam bent up by a mirror to a target, whose red wires go to a spinning windmill and a cannon firing at a tower of crates](docs/screenshots/chain-reaction.png)
+
+- **Mechanisms** (Gadget tool, `L`, second row): things that send a **signal**, and things that work on one, to build machines that set each other off.
+  - A **button** is pressed by whatever rests on it (an object, sand, a ragdoll, Sonic); a **sensor** casts an invisible beam that something crosses; a **target** lights up when a laser reaches it (mirrors can bring one round), and stops the beam; a **timer** is on half of each period.
+  - Each one sends on one of **four coloured channels**, red, green, blue or yellow, either while it is on, from the first press for good (*Stays on*), or switched at each press (*Flips*).
+  - Lasers, thrusters, cannons, lamps, hooks, the new **piston** and **motors** can work **on a signal** instead of always, on an arrow key or on the beat. A piston put on an object slides it out and back (a plank becomes a door, a lift, a crusher); a motor on a signal turns while it is on.
+  - With the Gadget or Link tool out, dashed **wires** of each channel's colour join what sends to what works on it, lit while the signal is on. Example scene *Chain reaction*.
+
+- **Random acts** (Library → Sonic → *Random act*): a new act every time, its ground generated as it goes (hills, pits of every sort, loops, the zone's gimmicks, routes on two levels), always possible to finish. *Edit* opens the last one in the level editor. The **endless run** is made the same way: a new course every run, with a flag where your record is. See [Random acts](#random-acts).
+- **A whole tileset for the levels**: NinjaCakes' Green Hill-style tileset is recognised as `zone.png`, its ground built piece by piece along the slopes, with its backdrop, palms and flowers; the **terrain editor** (sprite region editor → Zone → *Terrain…*) does the same for any other. *(No tiles are included.)*
+- **Momentum**: holding the way they go, the characters keep their speed over a jump and while rolling.
 
 ## What's new in 3.5: zone gimmicks, a zone's sheet and a fuller sprite region editor
 
@@ -123,7 +169,7 @@ Gravity Engine 3.0 is also a Sonic game: Sonic and his friends play in the sandb
 
 ![Sonic running upside down round a loop, collecting rings](docs/screenshots/sonic-loop.png)
 
-- **`Shift+O`** (or *Sonic* in the settings) — Sonic joins the scene and is played with the keyboard or a controller: `←` `→` run, `↓` crouches or rolls, `Space` jumps (hold for higher), `↓` + `Space` charges a spin dash, `↑` looks up. He moves the way he does in the Mega Drive games, after the [Sonic Physics Guide](https://info.sonicretro.org/Sonic_Physics_Guide): acceleration, braking and friction, slopes that slow him down or speed him up, floor sensors that follow walls and ceilings (he runs round loops), slipping off when too slow, rolling, variable jump height, air drag, and slower physics underwater.
+- **`Shift+O`** (or *Sonic* in the settings) — Sonic joins the scene and is played with the keyboard or a controller: `←` `→` run, `↓` crouches or rolls, `Space` jumps (hold for higher), `↓` + `Space` charges a spin dash, `↑` looks up. He moves the way he does in the Mega Drive games, after the [Sonic Physics Guide](https://info.sonicretro.org/Sonic_Physics_Guide): acceleration, braking and friction, slopes that slow him down or speed him up, floor sensors that follow walls and ceilings (he runs round loops), slipping off when too slow, rolling, variable jump height, air drag, and slower physics underwater. One thing is changed so the **momentum** carries: holding the way he goes, he keeps his speed over a jump (the air drag only slows him when you let go) and while rolling, and Amy swings her hammer on the run instead of stopping.
 - He pushes objects (curled up, he bowls them over and smashes breakable ones), stands and rides on them, weighs down seesaws, bounces off bouncy surfaces like springs, slides on ice, is launched by conveyors like dash panels, is blown away by bombs and can be picked up and thrown with the Spring tool. The camera follows him in a big world. `Shift+Space` pauses while he is around.
 - **Rings** to collect, with a counter; example scene *Sonic loop* (a loop, a spring, a ramp and crates). Sonic and the rings are saved in scene files.
 - **Infinite world** (*World size* → `∞` in the settings) — a floor that goes on forever, no walls or ceiling: travel with the middle mouse button, or let the camera follow Sonic. Everything is quietly moved back towards the middle as you go, so it never loses precision.
@@ -153,6 +199,37 @@ Gravity Engine 3.0 is also a Sonic game: Sonic and his friends play in the sandb
 
 While someone plays, `X` is the action button (the Winamp player is on `X` otherwise). The controller's A, B and Y jump.
 
+### The studio
+
+![The studio](docs/screenshots/studio.png)
+
+The character editor, the sprite region editor and the Sonic game's sounds are a program of their own, **the studio** (`gravity_studio`, `gravity_studio.exe` on Windows), shipped beside the game. It opens on a page with the three: **Characters** (`C`), **Sprite regions** (`R`), or straight onto a sheet with the buttons under it (Sonic, Tails, Knuckles, Amy, Exe, the zone), and **Sounds** (`S`). Closing one comes back to that page; `Esc` there quits.
+
+- What it makes is kept where the game finds it (`~/.config/gravity_engine/`: `characters/`, the sheets and their regions in `sonic/`, the sounds in `sonic/sounds/`). It never changes the game's settings, but for **Use in game** in the character editor, which makes the game play as that character from then on.
+- In the game, Library → Sonic → *Characters* and *Edit sprite regions…* in the settings open the studio. When it is closed, the game reads the characters, the sheets and the sounds again, so what was made there plays at once.
+- *Try in 2D*, *Try in 3D* and the region editor's *Try* work in the studio as in the game.
+- From the command line: `gravity_studio --characters`, `gravity_studio --sprite-regions[=WHO]` (`sonic`, `tails`, `knuckles`, `amy`, `exe`, `zone`, or `custom:NAME`), or `gravity_studio --sounds`. The game's own `--characters`, `--sprite-regions` and `--sounds` open the studio too.
+- Without the studio beside it (and in the web version, which cannot open programs), the game opens the editors itself, as before.
+
+### Characters of your own
+
+![The character editor](docs/screenshots/character-editor.png)
+
+**Characters** in the studio (or `gravity_studio --characters`) opens the character editor over the whole window. *New character* starts one; your characters are listed on the left (they are kept in `~/.config/gravity_engine/characters/`, one `.json` each, easy to share).
+
+- **Looks like**: the built-in character it is drawn as (its shape and size, its sprite sheet's layout), and **its colours**: the body, the belly and muzzle, the shoes, picked from the palette (*Base's colours* puts the built-in's back).
+- **How they move**: top speed, acceleration, jump, gravity and air control, as multiples of Sonic's (the Sonic Physics Guide's), and whether they roll and spin dash. Two switches more: a **ring magnet** (rings close by fly to them, as with Sonic 3's lightning shield, scattered ones too) and **breathes underwater** (never out of air).
+- **Moves**: up to eight blocks, each a move (◀ ▶ to choose), the button it is on (*Jump again*: `Space` in the air; *Action*: `X`, on the ground for the hammer, the throw, the teleport, the peel out and the boost, in the air for the rest; what is held down keeps its button: *Hold X*, *Hold jump*) and its setting. A press tries them in order and uses the first one not used yet in this jump, so two blocks on the same button chain (a double jump, then a homing attack); landing, or hitting something with the homing attack, makes them ready again. ▲ moves a block up; *…'s moves* copies the built-in character's. The moves are a **double jump**, an **air dash**, a **homing attack** (at the nearest badnik or monitor ahead within its reach, else a dash forward), a **stomp** (straight down; landing breaks the badniks on the ground close by, and in 3D knocks things away), a **throw** (something that flies ahead and breaks the first badnik or monitor it meets; in 3D it knocks things over), **fly**, **glide**, **hammer** and **teleport**, and:
+  - **Drop dash** (Sonic Mania): press jump again in the air and keep it held; after a moment sparks show it is charged, and landing sends them off rolling (faster still if they were already going that way). Let go and it is gone.
+  - **Peel out** (Sonic CD): standing, hold `X`: the legs go round faster and faster (← → turn them round); let go after half a second and they are off running at its speed (a jump drops it).
+  - **Insta-shield** (Sonic 3): a flash all round them for a moment, reaching further than they do; what it touches breaks, spiky badniks too, and nothing hurts them through it.
+  - **Bounce** (Sonic 3's bubble shield): straight down, and back up off the ground higher than a jump, every move ready again, as often as it is pressed.
+  - **Wall jump**: against a wall in the air, a kick off it, up and away (they do not steer for a moment); it can be done again at the next wall, and makes the other moves ready again. Away from walls the press goes to the next block, so a wall jump first and a double jump after work together.
+  - **Boost**: hold `X` on the ground or in the air: at least twice their top speed the way they go, breaking badniks and walls that break, falling slowly in the air, for so many seconds. A gauge shows what is left (over their head in 2D, under the rings in 3D); it fills again slowly.
+- **Try in 2D** plays the character on the test track (with badniks to try the moves on), **Try in 3D** in the 3D zone, as edited, saved or not; `Esc` comes back to the editor. **Use in game** keeps it and makes the game play as it (*Play as ▶* when the editor is open in the game itself).
+- **3D model**: by default the base's model, in their colours. With a model pack (see [3D models](#3d-models)), ◀ ▶ go through the names in its `models.dat`, or type one.
+- **Sprite sheet**: the game draws them as their base in their colours. *Make from drawing* makes a sheet of them from that drawing, every animation their moves need included (`custom-<name>.png` in the Sonic folder, with its regions), to play as it is or paint over in the sprite region editor (*Edit regions*); *Choose a picture…* makes any picture their sheet, to lay out there.
+
 ### Make your own levels
 
 ![The level editor: a start, rows of rings, a ledge, a flyer, a crawler, a crab, a spring, a monitor and a star post](docs/screenshots/level-editor.png)
@@ -161,13 +238,19 @@ While someone plays, `X` is the action button (the Winamp player is on `X` other
 
 *Play* tries the level straight away from its start, *Stop* comes back to the editor. *Save* keeps it in `~/.config/gravity_engine/levels/`: your levels are listed in Library → Sonic after the acts, to play or to edit again (they are ordinary `.gscene` files, so they can be shared).
 
+### Random acts
+
+**Library → Sonic → Random act** makes a new act each time it is played, from a seed: the start, a dozen sections, a star post every few of them and the goal. The ground is **generated as it goes**, not put together from ready-made blocks: flats, slopes, hills and dips of any length and height, drifting up and down towards heights picked at random. Between runs of it comes something chosen at random (never the same as the last few): a **pit** of any width, landing higher, lower or level, or a run of them; a bridge, a swinging platform, stepping stones in the air, a ledge that crumbles, a log with spikes; a cliff with a spring to climb it, a drop, a loop, walls to roll through and rocks, a dip with spikes at the bottom, a dash panel before a long jump; or **two levels**: a spring up to a route of ledges with the monitors on them, over ground below (sometimes with pits) where the badniks are. The badniks and spikes get more numerous towards the goal, and only where there is room for them. Every pit can be jumped or crossed, and the slopes can be run up. With a zone's sheet (see [The zone's sheet](#the-zones-sheet)), the ground and the gimmicks are drawn with its tiles.
+
+Its *Edit* button opens the last random act played in the level editor (named *Random act* and its number): change it if you like, and *Save* keeps it in *My levels*.
+
 ### A richer endless run
 
-![The Twilight zone at night: Sonic lit up among crates, the best run's ghost glowing beside him and rings gleaming](docs/screenshots/endless-twilight.png)
+![The Twilight zone at night: Sonic lit up and rings gleaming](docs/screenshots/endless-twilight.png)
 
-The *Endless run* example (Sonic in the infinite world, with hills, loops, ramps, springs, platforms, walls to roll through and rings made ahead of him) now goes through **five zones** — Meadow, Twilight (at night: Sonic carries a light and the rings gleam), Snowfield (snow), Lagoon (water) and Storm peak (rain and lightning) — each with its own colours and sky, and round again. The further you go, the more **badniks, flyers, crabs and spikes**, with the odd monitor.
+The *Endless run* example (Sonic in the infinite world, on a course made ahead of him by the same generator as the [random acts](#random-acts), **a new one every run**) now goes through **five zones** — Meadow, Twilight (at night: Sonic carries a light, the rings gleam and lanterns mark the edges of the pits), Snowfield (snow), Lagoon (water) and Storm peak (rain and lightning) — each with its own colours and sky, and round again. The further you go, the more **badniks, flyers, crabs and spikes**, with the odd monitor.
 
-One life: at the first fall the run is over and starts again. The best run is kept as a **ghost** that races you on the same course next time (`ghost.json`); the distance, your best and the zone are shown under the counters.
+One life: at the first one lost (a hit without rings, or a fall into a pit) the run is over and starts again, on a new course. A **flag** on the course marks how far your best run went (*Past your record!* when you get beyond it); the distance, your record and the zone are shown under the counters.
 
 ### Controllers
 
@@ -201,16 +284,20 @@ Tails, Knuckles and Amy can have theirs as well, recognised by their size and ke
 
 #### The zone's sheet
 
-The levels can be drawn from a sheet too, kept as `zone.png`: the ground of the acts and of your levels, the ledges in the air, and the zone's gimmicks (bridges, swinging platforms, crumbling ledges, walls, spiked logs, rocks). The Green Hill Zone objects sheet from The Spriters Resource (864 × 707) is recognised as it is (*Sonic sprites…* puts it in place by its size); any other is laid out in the sprite region editor, under **Zone** (`--sprite-regions=zone`), where its tiles are listed instead of animations:
+The levels can be drawn from a sheet too, kept as `zone.png`: the ground of the acts and of your levels, the ledges in the air, the zone's gimmicks (bridges, swinging platforms, crumbling ledges, walls, spiked logs, rocks), and if it has them a backdrop and scenery. Two sheets are recognised as they are (*Sonic sprites…* puts them in place by their size): the Green Hill Zone objects sheet from The Spriters Resource (864 × 707), and NinjaCakes' Green Hill-style tileset (725 × 617). That one is used as a tileset: the ground is built from its 8 × 8 pieces on a grid, column after column as its "main tiles" go side by side (tufts and stretches of tall grass sticking up, the grass into the earth along the ground's top, then its earth down to the bottom), in the sheet's own pixels so they stay square, following the slopes. Its backdrop goes behind the levels by day (its sky, clouds, mountains and islands scrolling at their own pace, the sea shimmering below the horizon and in the pits) and whose palms, sunflowers, totem poles and plants stand here and there on the ground. Any other sheet is laid out in the sprite region editor, under **Zone** (`gravity_studio --sprite-regions=zone`), where its tiles are listed instead of animations:
 
-- `grass`: the ground's top, repeated along it, its cross on the line the character runs on (the blades above it are drawn over the sky); `ground`: what is inside, repeated all over the world, so the pieces of ground meet; `platform`: the ledges in the air, along them (the cross on their top).
-- `log` (a bridge's), `post_left` / `post_right` (its ends), `swing`, `chain` and `anchor` (a swinging platform), `ledge` (a crumbling ledge's columns, one picture after the other), `wall`, `spike_log` (eight pictures, an eighth of a turn each: the spikes going round the log) and `rock`.
+- `grass`: the ground's top, repeated along it, its cross on the line the character runs on (the blades above it are drawn over the sky); `ground`: what is inside, repeated all over the world, so the pieces of ground meet; `platform`: the ledges in the air, along them (the cross on their top). A box over several of a tileset's pieces drawn apart (8 × 8 pieces a pixel apart, say) is fine: the pieces are joined without the gaps, so the ground has no seams.
+- `log` (a bridge's), `post_left` / `post_right` (its ends), `swing`, `chain` and `anchor` (a swinging platform), `ledge` (a crumbling ledge's columns, one picture after the other), `wall` (repeated over the wall), `spike_log` (eight pictures, an eighth of a turn each: the spikes going round the log) and `rock` (made as big as the rock).
+- The backdrop, each repeated across: `sky` (above it, its top row's colour), `clouds` (drifting), `hills` and `islands` (its bottom on the horizon), nearer and nearer, scrolling faster and faster; and `sea` below the horizon, its pictures in turn.
+- Scenery put along level ground, behind the grass, at the same places every time: `tree`, `sunflower`, `totem` and `plant`, each one or more pictures drawn together, every picture's cross on the point of the ground where it stands.
+
+**Terrain…** (in the Zone tab, where characters have *Generate…*) opens the terrain editor: how a tileset's pieces make the ground. Its columns go side by side in order, each its pieces from the top down: tall grass (two pieces, in one stretch of the columns in so many), a tuft above the top, the top (grass into earth: its top is the ground's top line), the earth (none: a plain colour) and the piece under it, again and again to the bottom; and, for every column, the grass under tall grass where a column has no tuft. Choose a place on the right, then click a piece on the sheet (clicking a piece with none chosen finds its column); the grid of pieces is set below it (their size, the step from one to the next, where it starts). *Copy*, *Remove* and *Move* change the columns, and the ground they make shows at the bottom as you go. *Save* keeps it as `zone.terrain.json`, and the levels are built with it at once; *Game's own* goes back to the terrain the game knows for the sheet. Any tileset can have one; with none, the ground is drawn from the `grass` and `ground` tiles.
 
 Without a zone sheet (or a tile it has no picture for), they are drawn as before. *Try* on the zone plays the test track drawn with the tiles as edited, its gimmicks behind the start (run left). The regions go in `zone.regions.json`.
 
 #### Editing the regions
 
-*Edit sprite regions…* in the settings (or `--sprite-regions[=CHARACTER]`) opens a character's sheet over the whole window, to change which pictures each animation uses, where the character stands in them, how long each shows and at what pace the animation plays: for a built-in layout that is a little off, or **any sheet at all**. The buttons along the top switch between the characters (one without a sheet asks for a picture) and **Zone**, the zone's tiles (see *The zone's sheet*).
+**Sprite regions** in the studio (or *Edit sprite regions…* in the game's settings, or `gravity_studio --sprite-regions[=CHARACTER]`) opens a character's sheet over the whole window, to change which pictures each animation uses, where the character stands in them, how long each shows and at what pace the animation plays: for a built-in layout that is a little off, or **any sheet at all**. The buttons along the top switch between the characters (one without a sheet asks for a picture) and **Zone**, the zone's tiles (see *The zone's sheet*).
 
 **Any picture as a sheet.** *Open…* (bottom left, under SHEET) makes any picture (PNG, WebP, GIF, BMP or JPEG) the character's sheet: it is kept as a PNG under the character's name (`sheet.png` for Sonic, `tails.png`…), and a sheet the game does not know opens empty. *Pick* (`I`) is an eyedropper: click the sheet's background and that colour is cut out (pick several if it has more; click a swatch to put one back). *Soft edges* cuts them out by closeness, for lossy pictures such as JPEGs, and *Scale* tells how many sheet pixels make one of the game's (2 for sprites drawn twice as big). A checkerboard shows through what is cut out. Once the background is gone, the sheet's sprites are found by themselves: hold Shift to see them.
 
@@ -283,6 +370,19 @@ The game mode's objects can come from sheets too, picked the same way (they are 
 - `monitors.png`: the Sonic 3 *Monitors* sheet (822 × 813): its monitors when there is no `objects.png`, and the 1-up faces of Tails and Knuckles.
 
 Without them, everything is drawn with shapes.
+
+### Your own sounds
+
+![The studio's Sounds page: the game's 27 sounds in two columns, each with a play button and the file it plays: jump.wav, ring.wav, spring.wav and hurt.wav found by their names, whoosh.wav and my_boom.wav chosen for the dash, the boss hit and the explosion, the skid set to the game's own, the rest the game's own](docs/screenshots/sounds.png)
+
+The Sonic game's sounds (in the acts, your levels, the endless run, the special stages and the 3D mode) can play from WAV files of your own, kept in `~/.config/gravity_engine/sonic/sounds/`. Nothing is copied into the program: the sounds stay on your computer, and without them the game plays its own.
+
+- **Add sounds…** on the studio's Sounds page (*Sonic sounds…* in the game's settings opens it) puts WAV files there, or the WAVs of a zip. Dropping them on the page does the same.
+- A file is used for a sound when it is **named after it** (`jump.wav`, `ring.wav`, `spring.wav`, `ring_loss.wav`, `badnik.wav`, `monitor.wav`, `checkpoint.wav`, `signpost.wav`…), or when it is named by its number in **Sonic 1's sound test**, as rips of its sound effects are (`S1_A0.wav` the jump, `S1_B5.wav` a ring…): such a rip plays at once for 26 of the 27 sounds. (Sonic 1 has no spin dash to rev; that one stays the game's own, and its *dash* is the one Sonic 2's spin dash took.)
+- **Sounds** in the studio (or `gravity_studio --sounds`) lists the 27, with the file each plays. `▶` listens. A click on what a sound plays opens the list of choices: *Automatic* (by name or number, as above), *The game's own* and each file, with the other sounds that play it; each plays as you click it, and `↑` `↓` go through them (as do the `◀ ▶` beside the name). *Save* keeps the choices in `sounds/sounds.json`, and the game plays them at once.
+- 8, 16, 24 and 32-bit and float WAVs at any rate are read, mono or stereo. The web version keeps its own sounds.
+
+![The list of choices for the spin dash's sound: automatic, the game's own and eight files, each with the other sounds that play it; whoosh.wav is chosen](docs/screenshots/sounds-list.png)
 
 ## What's new in 2.9
 
@@ -428,7 +528,7 @@ Without them, everything is drawn with shapes.
   | K | Pour | Pour sand, liquid or beads; right-drag erases |
   | C | Knife | Cut ropes, springs, joints and cloth; slice objects in two |
   | Y | Fire | Set things on fire, melt ice |
-  | L | Gadgets | Lasers, thrusters (or fans), cannons, lamps and grappling hooks, always on, on an arrow key or on the beat |
+  | L | Gadgets | Lasers, thrusters (or fans), cannons, lamps, grappling hooks and pistons, always on, on an arrow key, on the beat or on a signal; and buttons, sensors, targets and timers that send the signals |
 
   The tool card (bottom left) holds each tool's settings: radius / strength for area tools (mouse wheel: radius, `Shift`+wheel: strength), thickness, colour and pinning for Draw, the kind of link (and motor speed) for Link, the kind of zone for Zone, the selection commands for Select and the kind of grain for Pour.
 - **8 border modes** — `B` to cycle (`Shift+B` backwards):
@@ -462,6 +562,7 @@ Without them, everything is drawn with shapes.
 - **Fire and heat** (`Y`) — burning, spreading fire, ash, melting ice, cracking glass; water puts it out
 - **Jelly and cloth** (`U` / `Shift+U`) — soft bodies from any image or shape, and fabric that drapes, flaps in the wind and tears
 - **Gadgets** (`L`) — lasers that reflect off mirrors and cross glass, thrusters, fans, cannons, lamps and grappling hooks; motors driven with the arrow keys
+- **Mechanisms** (`L`) — buttons, sensors, laser targets and timers send signals on four coloured channels; lasers, thrusters, cannons, lamps, hooks, pistons (doors and lifts from any plank) and motors work on them
 - **Planets** — objects with their own gravity that others orbit
 - **Playable Sonic** (`Shift+O`) — arrows and `Space`, with the physics of the Mega Drive games: loops, rolling, spin dash, rings; **Tails, Knuckles, Amy and Sonic.exe** (`Shift+N`) fly, glide and climb, swing a hammer and teleport
 - **Halloween Night** — a graveyard act at night where Sonic.exe hunts you
@@ -469,12 +570,17 @@ Without them, everything is drawn with shapes.
 - **Special stages** — 50 rings at a goal open a giant ring to a Blue Spheres stage; win the seven **chaos emeralds** and turn **super** (any character)
 - **Music** — chiptune songs and jingles for Sonic's mode, made by the program
 - **Level editor** (Library → Sonic → *New level*) — make Sonic levels, try them and keep them in *My levels*
-- **Endless run** — five zones, more and more badniks, and the best run's ghost to race
+- **Random acts** (Library → Sonic → *Random act*) — a new act made each time, its ground generated as it goes: hills, slopes, pits of every sort, two levels, the zone's gimmicks; keep the ones you like
+- **Endless run** — a new course every run, made as you go, through five zones with more and more badniks, and a flag where your record is
 - **Game controllers** — play with a pad (Linux and Windows; it rumbles on Windows)
 - **Weather and night** (`Shift+H` / `Shift+T`) — rain, snow and storms with lightning; a night lit by lamps with shadows, fire and lasers
 - **Screenshots** (`F12`) and **GIF recording** (`F11`, up to 30 s) of the scene, without the interface
 - **Debug overlay** (`D`) — FPS, collider outlines, velocities and details of the object under the cursor
 - **In the browser** — the [web version](https://elimanee.github.io/gravity-engine/) runs the same program (without the features that need files or the network)
+
+### 3D models
+
+The 3D mode draws the characters, the badniks, the rings and the springs from a **model pack made for Sonic Robo Blast 2 2.2** if you have one: MD3 models with a `models.dat` listing them. Put the pack's `models.dat` and its `models/` folder in `~/.config/gravity_engine/sonic/` (or both in `…/sonic/models/`), and start the 3D mode. It takes `PLAY/SONIC.md3`, `TAILS`, `KNUCKLES` and `AMY` for the characters, `ENMY/POSS.md3` and `BUZZ` for the badniks, `OBJE/RING.md3`, `SPRY` and `SPRR` for the rings and springs, wherever `models.dat` says they are, each with its picture (`SONIC.png`) and the colour put on through its `_blend` map as SRB2 does. Sonic.exe uses a pack's `EXE_` model if there is one (a model of poses, like 2011X's), else Sonic's in darker colours. The animations are SRB2's (standing, waiting, walking, running, dashing, rolling, the spin dash, springing up, falling, skidding, hurt, Tails' tails). Whatever is missing is built from simple shapes. The models are read from your files only and never shipped with the game.
 
 ## Controls
 
@@ -489,9 +595,11 @@ Press **F1** in the app for the full list.
 | `←` `↑` `→` `↓` | Drive motors, work the gadgets set to an arrow (a grappling hook shoots at the pointer) |
 | `O` | Drop a ragdoll (over an image: it becomes the head) |
 | `Shift+O` | Sonic joins (or leaves): `←` `→` run, `↓` roll, `Space` jump, `↓` + `Space` spin dash, `Shift+Space` pause |
-| `Shift+N` / `X` | Next character (Sonic, Tails, Knuckles, Amy, Sonic.exe) / action button while someone plays (Amy's hammer) |
+| `Shift+N` / `X` | Next character (Sonic, Tails, Knuckles, Amy, Sonic.exe, then yours) / action button while someone plays (Amy's hammer, your characters' moves on *Action*) |
 | `Space` twice | In the air with all seven emeralds and 50 rings: turn super |
 | Special stage | `←` `→` turn at the next crossing · `Space` jump · `↑` run forward again after a bumper · `Esc` leave |
+| 3D mode | Arrows / `WASD` run (the way the camera looks) · `Space` jump · `Shift` / `X` / `C` action: roll at speed; standing, hold it and tap `Space` to rev a spin dash, let go to dash (Amy, and your characters with a ground move on *Action*, do that move instead) · `Q` / `E` or right-drag turn the camera (right-drag up and down tilts it, the wheel brings it closer) · left-drag grab a thing and throw it · `O` leave the character and fly, or come back · `N` drop a thing · `B` blast · `P` pause · `Esc` back to the library. Controller: stick run · A / B / Y jump · X action · LB / RB or the right stick camera · Start pause · Select back |
+| 3D sandbox | `WASD` / arrows fly, `E` / `Q` up and down, `Shift` faster, right-drag look · left-drag grab and throw (flick up: ahead; wheel: nearer, further; `F`: send it off) · click put down the chosen thing · `1` – `9` choose · `+` / `−` size · `X` / `Delete` take away · `N` drop one · `F` fire a ball · `B` blast · `Space` stop time · `G` gravity · `O` the character joins in · `R` start over · `T` next scene · `H` shadows · `P` pause, with all the keys · `Esc` back to the library |
 | Controller | Stick or d-pad: run · A / B / Y: jump · X: action · Select: next character · Start: pause |
 | `U` / `Shift+U` | Jelly / cloth (over an object: it turns to jelly / is hung as a flag) |
 | `E` / `Shift+E` | Library (examples, challenges, Sonic's acts and levels) / challenge editor |
@@ -521,12 +629,12 @@ Press **F1** in the app for the full list.
 | `F12` / `F11` | Screenshot / start or stop a GIF recording (scene only, without UI) |
 | `D` | Debug overlay |
 | `F1` | Help |
-| `Esc` | Close the top-most panel, or quit |
+| `Esc` | Close the top-most panel · in an act, open the library (the act waits; again: back to it) · with nothing open, press it twice to quit |
 | `Q` | Quit |
 
 ## Download
 
-Linux and Windows builds are attached to each [release](https://github.com/elimanee/gravity-engine/releases). On Windows, unzip `gravity_engine-windows-x86_64.zip` and run `gravity_engine.exe` (keep the DLLs next to it).
+Linux and Windows builds are attached to each [release](https://github.com/elimanee/gravity-engine/releases). The Linux build runs on distributions with glibc 2.35 or newer (Ubuntu 22.04, Debian 12, Fedora 36 and later) and needs `libopenmpt`: download `gravity_engine-linux-x86_64`, and `gravity_studio-linux-x86_64` beside it for the studio (the game finds it there). On Windows, unzip `gravity_engine-windows-x86_64.zip` and run `gravity_engine.exe`, or `gravity_studio.exe` for the studio (keep the DLLs next to them).
 
 Or play the [web version](https://elimanee.github.io/gravity-engine/) in your browser, with nothing to install.
 
@@ -537,10 +645,11 @@ Requires Rust (stable) plus a few system libraries. On Debian / Ubuntu:
 ```bash
 sudo apt install pkg-config libopenmpt-dev libasound2-dev libx11-dev libxi-dev \
                  libgl1-mesa-dev libwayland-dev libxkbcommon-dev libgtk-3-dev libdbus-1-dev
-cargo run --release
+cargo run --release                          # the game
+cargo run --release --bin gravity_studio     # the studio
 ```
 
-Command line: `gravity_engine [--no-title] [--benchmark] [FILES…]` — files can be images, audio, playlists, `.gscene` scenes, `.gchallenge` challenges or `.wsz` skins. `--act=N` and `--special-stage=N` go straight into Sonic act N (1–7) or special stage N (1–7), and `--sprite-regions[=CHARACTER]` into the sprite region editor (`sonic`, `tails`, `knuckles`, `amy` or `exe`, or `zone` for the zone's tiles).
+Command line: `gravity_engine [--no-title] [--benchmark] [FILES…]` — files can be images, audio, playlists, `.gscene` scenes, `.gchallenge` challenges or `.wsz` skins. `--act=N` and `--special-stage=N` go straight into Sonic act N (1–7) or special stage N (1–7), and `--3d=run`, `--3d=zone` and `--3d=sandbox` (`--3d=sandbox:2` for its second scene) into the 3D mode. `gravity_studio [--characters | --sprite-regions[=WHO] | --sounds]` opens the studio on the character editor, on the sprite region editor (`sonic`, `tails`, `knuckles`, `amy`, `exe`, `custom:NAME`, or `zone` for the zone's tiles), or on the game's sounds.
 
 `gravity_engine --benchmark` runs five stress scenes for a few seconds each at a fixed 60 Hz and prints the frame times (average, 95th percentile, worst), the bodies still moving, the time spent waiting for the screen and where each frame's time goes, then quits without saving anything.
 
@@ -566,8 +675,8 @@ Everything lives in `~/.config/gravity_engine/` (or `$XDG_CONFIG_HOME/gravity_en
 | `scenes/` | Default folder for saved scenes |
 | `challenges/` | Challenges made in the editor (`.gchallenge`), listed in Library → *My challenges* |
 | `levels/` | Sonic levels made in the level editor (`.gscene`), listed in Library → *Sonic* |
-| `sonic/` | Your sprite sheets for Sonic, Tails, Knuckles, Amy, Sonic.exe, the game's objects and the zone (`zone.png`), and the regions edited on them (`<character>.regions.json`, `zone.regions.json`; see *Sonic sprite sheets*) |
-| `ghost.json` | The endless run's best run, raced as a ghost |
+| `characters/` | Your own characters, made in the character editor (one `.json` each: name, look, colours, physics, moves, 3D model) |
+| `sonic/` | Your sprite sheets for Sonic, Tails, Knuckles, Amy, Sonic.exe, your own characters (`custom-<name>.png`), the game's objects and the zone (`zone.png`), and the regions edited on them (`<character>.regions.json`, `zone.regions.json`; see *Sonic sprite sheets*); a 3D model pack for the 3D mode (`models.dat` and `models/`; see *3D models*); and the game's sounds from your files (`sounds/`, with the choices made in the studio in `sounds/sounds.json`; see *Your own sounds*) |
 | `skins/` | Extra Winamp / Audacious skins (`.wsz` files or folders) for the classic player |
 | `sgdb_key` | SteamGridDB API key for the logo fetcher (or set `SGDB_API_KEY`) |
 
@@ -586,8 +695,8 @@ src/
 │                      building tools, selection, impacts and shattering, fire, jelly and
 │                      cloth, gadgets, grappling hooks, weather, night lights, the physical
 │                      player, sounds and slow motion, challenge mode, challenge editor and verifier,
-│                      Sonic's game, the level editor, the sprite region editor, the endless run and
-│                      the benchmark
+│                      Sonic's game, the level editor, the sprite region editor, the character
+│                      editor, the endless run and the benchmark
 ├── camera.rs          zoom / pan and the world ↔ screen mapping
 ├── config.rs          constants and paths          settings.rs   persisted preferences
 ├── skin.rs            Winamp 2 / Audacious skins (.wsz, folders, skin.hints)
@@ -598,23 +707,26 @@ src/
 ├── effects.rs         particles                    library/      examples, challenges, acts, levels
 ├── weather.rs         rain, snow and lightning     lighting.rs   the night's light map and shadows
 ├── sonic/             Sonic, Tails, Knuckles and Amy: movement after the Sonic Physics Guide, their
-│                      moves, their drawing with shapes and from sprite sheets (and the regions
-│                      edited on them)
+│                      moves (kits of blocks), the player's own characters, their drawing with shapes
+│                      and from sprite sheets (and the regions edited on them)
 ├── game/              Sonic's game mode: badniks, monitors, spikes, star posts, the bosses, air and
 │                      bubbles, lives and score, and its objects drawn with shapes or from sprite sheets
 ├── special/           special stages: the globe of spheres, its seven layouts and its drawing
+├── three/             the 3D mode: the character's 3D physics, rapier3d, the lit drawing and its
+│                      shadows, the endless run, the zone and the sandbox, MD3 model packs and the characters built from shapes
 ├── gamepad.rs         game controllers (Linux joystick devices, XInput)
 ├── profile.rs         the benchmark's frame profiler
 ├── window_tracker.rs  window shake
 ├── audio/             tracker modules, streams, playlists, the visualizer's analyzer, sound effects,
-│                      Sonic's music, and the sound output (rodio, or WebAudio in the browser)
+│                      Sonic's music, the Sonic game's sounds from the player's WAV files, and the
+│                      sound output (rodio, or WebAudio in the browser)
 ├── physics/           world, objects, tools, links, zones, water, grains, soft bodies, gadgets, magnets,
 │                      planets, fracture, border modes
 └── ui/                theme, widgets, HUD, drawer, tool card, menus, properties panel, overlays, title screen
 web/                   the web version's page, its WebAudio / storage plugin and build script
 ```
 
-`cargo test` runs the unit tests (decoding, shapes, drawings, links, glue, motors, conveyors, magnets, zones, water, grains, snow, jelly, cloth, laser beams, gadgets, planets, rope reeling, weather, night light, Sonic's running, jumping, spin dash, underwater speed and loops, Tails' flight, Knuckles' glide and climb, Amy's hammer, Sonic.exe's teleport and his hunt, finding sprites on a sheet, the regions edited on it, pictures held and animations played once, the poses a sheet draws, badniks, monitors, rings, lives and the bosses, air and bubbles, Super Sonic, the special stages, the acts, the music, sprite sheets, the endless run's zones, controllers, the profiler, fracture, particles, sound synthesis, camera, scenes, challenge files, the built-in library, undo, GIF encoding, settings, playlist parsing, scraping…).
+`cargo test` runs the unit tests (decoding, shapes, drawings, links, glue, motors, conveyors, magnets, zones, water, grains, snow, jelly, cloth, laser beams, gadgets, planets, rope reeling, weather, night light, Sonic's running, jumping, spin dash, underwater speed and loops, Tails' flight, Knuckles' glide and climb, Amy's hammer, Sonic.exe's teleport and his hunt, finding sprites on a sheet, the regions edited on it, pictures held and animations played once, the poses a sheet draws, badniks, monitors, rings, lives and the bosses, air and bubbles, Super Sonic, the special stages, the acts, the music, sprite sheets, the endless run's zones, the 3D mode (running round loops and up slopes, the spin dash, each character's move, the generated road and zone, MD3 models and their colours), controllers, the profiler, fracture, particles, sound synthesis, sound files (WAVs, zips, found by name or Sonic 1 number), camera, scenes, challenge files, the built-in library, undo, GIF encoding, settings, playlist parsing, scraping…).
 
 `gravity_engine --verify-challenges` (needs a display) checks that every built-in challenge can be solved.
 

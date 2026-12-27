@@ -5,6 +5,7 @@ pub mod analyzer;
 pub mod eq;
 pub mod music;
 pub mod out;
+pub mod pack;
 pub mod sfx;
 #[cfg(not(target_arch = "wasm32"))]
 mod stream;
@@ -74,6 +75,9 @@ pub struct Audio {
     eq: Arc<eq::EqParams>,
     /// Sound effects, on their own output stream (None without a device).
     sfx: Option<sfx::Sfx>,
+    /// The player's sound files for the Sonic game's sounds (read even
+    /// without a device: the studio shows them).
+    pack: pack::SoundPack,
     /// Live analysis of what is playing, for the visualizer.
     pub analyzer: Analyzer,
     pub playlist: Vec<PlaylistEntry>,
@@ -98,6 +102,7 @@ impl Audio {
             tap,
             eq,
             sfx: sfx::Sfx::new(),
+            pack: pack::SoundPack::load(),
             analyzer: Analyzer::default(),
             playlist: vec![],
             current: None,
@@ -347,6 +352,31 @@ impl Audio {
         if let Some(s) = self.sfx.as_mut() {
             s.play(now, sound, volume, pan, pitch);
         }
+    }
+
+    /// Play one of the Sonic game's sounds: the player's file for it, or
+    /// the game's own (see [`pack`]).
+    pub fn play_cue(&mut self, now: f64, cue: pack::Cue, volume: f32, pan: f32, pitch: f32) {
+        if let Some(s) = self.sfx.as_mut() {
+            s.play_cue(now, cue, self.pack.clips.get(&cue), volume, pan, pitch);
+        }
+    }
+
+    /// Play a sound as it is (the studio's ▶).
+    pub fn play_clip(&mut self, clip: &pack::Clip, volume: f32) {
+        if let Some(s) = self.sfx.as_mut() {
+            s.play_clip(clip, volume, 0.0, 1.0);
+        }
+    }
+
+    /// Read the player's sound files again.
+    pub fn reload_pack(&mut self) {
+        self.pack = pack::SoundPack::load();
+    }
+
+    /// The sounds played from the player's files.
+    pub fn pack(&self) -> &pack::SoundPack {
+        &self.pack
     }
 
     /// Refresh the visualizer analysis (once per frame).

@@ -8,6 +8,7 @@
 use super::*;
 use crate::audio::music::{self, Jingle, Song};
 use crate::audio::out::{Output, Voice};
+use crate::three::Place;
 
 #[derive(Default)]
 pub(super) struct Music {
@@ -118,6 +119,15 @@ impl App {
         }
         if self.special.is_some() {
             return Some(Song::Special);
+        }
+        if let Some(t) = &self.three {
+            // The sandbox is quiet while nobody is played in it.
+            let playing = t.world.him || !t.world.sandbox;
+            return (!t.world.over && playing).then_some(match t.place {
+                Place::Run => Song::Lagoon,
+                Place::Zone => Song::Meadow,
+                Place::Sandbox(_) => Song::Twilight,
+            });
         }
         let g = self.game.as_ref()?;
         if matches!(g.phase, crate::game::Phase::Over(_)) {

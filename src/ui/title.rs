@@ -65,6 +65,12 @@ impl PixelOut {
     }
 }
 
+/// Where the owner's cat sits on the title screen: the bottom left corner.
+pub fn cat_tile(sh: f32) -> Rect {
+    let size = 72.0 * (sh / 680.0).clamp(0.7, 1.6);
+    super::cat::tile(vec2(28.0, sh - 28.0 - size), size)
+}
+
 pub fn draw_title(sw: f32, sh: f32) {
     let t = get_time() as f32;
     gradient_v3(

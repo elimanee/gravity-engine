@@ -15,6 +15,8 @@
 //! larger in the world.
 
 pub mod art;
+pub mod custom;
+pub mod kit;
 pub mod maker;
 mod moves;
 pub mod regions;
@@ -136,7 +138,8 @@ pub struct Input {
     /// Jump held, and pressed since the last frame.
     pub jump: bool,
     pub jump_pressed: bool,
-    /// The action button (Amy's hammer) pressed since the last frame.
+    /// The action button (Amy's hammer) held, and pressed since the last frame.
+    pub action: bool,
     pub action_pressed: bool,
 }
 
@@ -180,6 +183,27 @@ pub enum Event {
     /// Sonic.exe vanished from `from` (world px) and reappeared where he is.
     Teleport {
         from: Vec2,
+    },
+    /// A second jump, a dash through the air (at something, or not), a
+    /// stomp begun and its landing.
+    DoubleJump,
+    AirDash,
+    Stomp,
+    Stomped,
+    /// Bounced up off the ground (the bounce move), an insta-shield's
+    /// flash, a boost begun, a kick off a wall on this side (±1).
+    Bounce,
+    InstaShield,
+    Boost,
+    WallJump {
+        side: f32,
+    },
+    /// Something thrown from `from` (world px), this way (±1), this fast
+    /// (guide px a frame).
+    Shoot {
+        from: Vec2,
+        dir: f32,
+        speed: f32,
     },
 }
 
@@ -283,7 +307,50 @@ pub struct Sonic {
     pub drowned: bool,
     /// The act is cleared: standing still, he cheers.
     pub cheering: bool,
+    /// How he moves and his moves (see [`kit`]).
+    pub kit: kit::Kit,
+    /// The moves used this jump (one bit each, by their place in the kit).
+    used: u8,
+    /// How long a flight lasts (frames), and whether a glide grabs walls.
+    fly_time: u32,
+    glide_climb: bool,
+    /// Frames into a second jump (for the drawing), a dash through the
+    /// air, and a throw.
+    pub doubled: Option<u32>,
+    pub dashing: Option<u32>,
+    pub throwing: Option<u32>,
+    /// Homing in on this (world px).
+    pub homing: Option<Vec2>,
+    /// Stomping down at this speed.
+    pub stomping: Option<f32>,
+    /// What a homing attack can go for (world px): badniks and monitors,
+    /// told him by the game.
+    pub targets: Vec<Vec2>,
+    /// A drop dash: frames charged (jump held since pressing it again),
+    /// and its speed.
+    pub drop_charge: Option<u32>,
+    drop_speed: f32,
+    /// A peel out: frames revved (standing, the action button held), and
+    /// its speed.
+    pub peeling: Option<u32>,
+    peel_speed: f32,
+    /// Frames into an insta-shield.
+    pub shielding: Option<u32>,
+    /// Bouncing down, to go up this fast off the ground; and up off a
+    /// bounce (letting go of jump does not cut it short).
+    pub bouncing: Option<f32>,
+    bounced: bool,
+    /// Frames since kicking off a wall (for the drawing).
+    pub kicked: Option<u32>,
+    /// Boosting, and the boost left (frames).
+    pub boosting: bool,
+    pub boost_left: f32,
 }
+
+/// A ring magnet: how close rings must be to fly to him (guide px, as
+/// Sonic 3's lightning shield), and how fast they come (guide px a frame).
+pub const MAGNET: f32 = 64.0;
+pub const MAGNET_PULL: f32 = 8.0;
 
 /// Unit vector "down" for his feet in each ground mode.
 fn mode_down(angle: f32) -> Vec2 {
@@ -365,12 +432,48 @@ impl Sonic {
             cheering: false,
             warp: None,
             warped: false,
+            kit: kit::Kit::default(),
+            used: 0,
+            fly_time: 480,
+            glide_climb: true,
+            doubled: None,
+            dashing: None,
+            throwing: None,
+            homing: None,
+            stomping: None,
+            targets: vec![],
+            drop_charge: None,
+            drop_speed: 8.0,
+            peeling: None,
+            peel_speed: 12.0,
+            shielding: None,
+            bouncing: None,
+            bounced: false,
+            kicked: None,
+            boosting: false,
+            boost_left: f32::INFINITY,
         }
     }
 
     /// `character` standing at `at`.
     pub fn as_character(at: Vec2, character: Character) -> Self {
-        Sonic { character, ..Sonic::new(at) }
+        Sonic { character, kit: character.kit(), ..Sonic::new(at) }
+    }
+
+    /// Moved by `-d` px (the world's origin moved by `d`).
+    pub fn shift(&mut self, d: Vec2) {
+        self.pos -= d;
+        self.spawn -= d;
+        if let Some((_, a, b)) = &mut self.climb_up {
+            *a -= d;
+            *b -= d;
+        }
+        if let Some(h) = &mut self.homing {
+            *h -= d;
+        }
+        for t in &mut self.targets {
+            *t -= d;
+        }
     }
 
     /// Back at `at` after losing a life: the same character, fresh.
@@ -409,6 +512,15 @@ impl Sonic {
         if self.grounded {
             return;
         }
+        // Out of a homing attack: up off it, every move ready again (to
+        // go for the next one).
+        if self.homing.take().is_some() || self.dashing.take().is_some() {
+            self.xsp *= 0.25;
+            self.ysp = -5.5;
+            self.jumping = true;
+            self.used = 0;
+            return;
+        }
         if self.ysp > 0.0 {
             self.ysp = -self.ysp;
         } else {
@@ -419,7 +531,13 @@ impl Sonic {
     /// Attacking: curled up (rolling, jumping, spin dash), gliding, or
     /// swinging the hammer.
     pub fn attacking(&self) -> bool {
-        self.is_ball() || self.gliding.is_some() || self.hammer_hits()
+        self.is_ball() || self.gliding.is_some() || self.hammer_hits() || self.boosting
+    }
+
+    /// Goes through breakable things and bowls over what moves: curled up,
+    /// or boosting.
+    fn smashes(&self) -> bool {
+        self.is_ball() || self.boosting
     }
 
     /// Back to where he started, standing still.
@@ -585,6 +703,16 @@ impl Sonic {
         } else {
             DRY
         };
+        let k = self.kit.physics;
+        let c = Consts {
+            acc: c.acc * k.accel,
+            top: c.top * k.speed,
+            air: c.air * k.air,
+            grv: c.grv * k.gravity,
+            jmp: c.jmp * k.jump,
+            release: c.release * k.jump,
+            ..c
+        };
         let grv = if self.hurt { 0.1875 } else { c.grv } * gravity.max(0.0);
         let input = if self.hurt { Input::default() } else { input };
         let (was_grounded, was_ball) = (self.grounded, self.is_ball());
@@ -595,7 +723,10 @@ impl Sonic {
         } else {
             self.air_frame(world, env, input, c, (grv, gravity.max(0.0)), &mut events);
         }
-        self.stride += self.gsp.abs().max(0.6) * 0.07;
+        self.boost_frame(input, c.top, &mut events);
+        // Revving a peel out, his legs go faster and faster.
+        let pace = self.peeling.map_or(self.gsp.abs(), |t| (t as f32 * 0.4).min(12.0));
+        self.stride += pace.max(0.6) * 0.07;
         // The games hold each frame for (8 − speed) frames, (4 − speed) curled up.
         let speed = if self.grounded { self.gsp.abs() } else { self.xsp.abs() };
         let hold = if let Some(hold) = self.move_hold() {
@@ -647,11 +778,26 @@ impl Sonic {
             (self.hammer.is_some() && self.hammer_air, "hammer_air"),
             (self.hammer.is_some() && !self.hammer_air, "hammer"),
             (self.warp.is_some(), "warp"),
+            (self.stomping.is_some(), "stomp"),
+            (self.dashing.is_some() || self.homing.is_some(), "air_dash"),
+            (self.throwing.is_some(), "throw"),
+            (self.doubled.is_some(), "double_jump"),
             (self.spindash.is_some(), "spindash"),
+            (self.shielding.is_some(), "insta_shield"),
+            (self.drop_charge.is_some_and(|f| f >= moves::DROP_READY), "drop_dash"),
+            (self.bouncing.is_some(), "bounce"),
+            (self.kicked.is_some(), "wall_jump"),
+            (self.boosting, "boost"),
+            (self.peeling.is_some(), "peel_out"),
         ] {
             if when {
                 out.push(name);
             }
+        }
+        // Revving a peel out looks like running flat out.
+        if self.peeling.is_some() {
+            out.extend(["full_speed", "run", "walk"]);
+            return out;
         }
         let speed = if self.grounded { self.gsp.abs() } else { self.xsp.abs() };
         if self.is_ball() {
@@ -725,14 +871,15 @@ impl Sonic {
             }
         }
         if input.jump_pressed {
-            if self.crouching && self.gsp.abs() < 0.5 {
+            if self.crouching && self.gsp.abs() < 0.5 && self.kit.spin_dash {
                 self.curl(true);
                 self.spindash = Some(2.0);
                 events.push(Event::Rev);
                 return;
             }
             // Jump straight out from the surface.
-            let jmp = self.jump_speed(c);
+            let jmp = c.jmp;
+            self.used = 0;
             self.xsp -= jmp * sin;
             self.ysp -= jmp * cos;
             self.grounded = false;
@@ -769,7 +916,12 @@ impl Sonic {
             if right && self.gsp < 0.0 {
                 self.gsp += ROLL_DEC * grip;
             }
-            self.gsp -= self.gsp.abs().min(c.frc * 0.5 * grip) * self.gsp.signum();
+            // Holding the way he rolls keeps his speed (the momentum); let
+            // go and he slows down as in the games.
+            let onward = (right && self.gsp > 0.0) || (left && self.gsp < 0.0);
+            if !onward {
+                self.gsp -= self.gsp.abs().min(c.frc * 0.5 * grip) * self.gsp.signum();
+            }
             if self.gsp.abs() < ROLL_END {
                 self.curl(false);
                 self.rolling = false;
@@ -798,7 +950,7 @@ impl Sonic {
             } else {
                 self.gsp -= self.gsp.abs().min(c.frc * grip) * self.gsp.signum();
             }
-            if input.down && self.gsp.abs() >= ROLL_START && !locked {
+            if input.down && self.gsp.abs() >= ROLL_START && !locked && self.kit.roll {
                 self.curl(true);
                 self.rolling = true;
                 events.push(Event::Roll);
@@ -931,7 +1083,7 @@ impl Sonic {
     /// `dir` afterwards.
     fn shove(&self, world: &PhysWorld, hit: &Hit, dir: Vec2, speed: f32, events: &mut Vec<Event>) -> f32 {
         // Curled up, he goes straight through breakable things.
-        if hit.ground.breakable && self.is_ball() {
+        if hit.ground.breakable && self.smashes() {
             events.push(Event::Break { collider: hit.collider, at: hit.point });
             return speed;
         }
@@ -952,7 +1104,7 @@ impl Sonic {
         }
         let shared = (MASS * speed + m * vb) / (MASS + m);
         // Curled up he bowls things over.
-        let target = if self.is_ball() { 2.0 * shared - vb } else { shared };
+        let target = if self.smashes() { 2.0 * shared - vb } else { shared };
         events.push(Event::Push { collider: hit.collider, at: hit.point, impulse: dir * m * (target - vb) });
         shared
     }
@@ -1002,8 +1154,8 @@ impl Sonic {
         self.looking_up = false;
         self.skidding = false;
         self.pushing = false;
-        let steer = self.air_moves(world, env, input, events);
-        if self.jumping && !input.jump && self.ysp < -c.release {
+        let steer = self.air_moves(world, env, input, c.jmp, events);
+        if self.jumping && !input.jump && self.ysp < -c.release && !self.bounced {
             self.ysp = -c.release;
         }
         if steer && input.right {
@@ -1017,8 +1169,10 @@ impl Sonic {
             }
             self.facing = -1.0;
         }
-        // Air drag near the top of a jump.
-        if steer && self.ysp < 0.0 && self.ysp > -4.0 {
+        // Air drag near the top of a jump, unless he pushes on the way he
+        // goes: then he keeps his speed (the momentum) over a jump.
+        let onward = (input.right && self.xsp > 0.0) || (input.left && self.xsp < 0.0);
+        if steer && !onward && self.ysp < 0.0 && self.ysp > -4.0 {
             self.xsp -= (self.xsp / 0.125).trunc() / 256.0;
         }
         let step = vec2(self.xsp, self.ysp);
@@ -1075,8 +1229,12 @@ impl Sonic {
             return false;
         }
         let down = vec2(0.0, 1.0);
-        let Some(hit) = self.floor(world, env, down, self.ysp + 2.0, self.ysp + 8.0 + LIFT) else { return false };
-        if hit.dist > 0.0 || hit.dist < -(self.ysp + 8.0) {
+        // Coming down on a corner with his middle above its top as the
+        // frame began (the wall sensors pass over it), he lands on it,
+        // however far his feet are below the top: else he would slip into it.
+        let deepest = (self.ysp + 8.0).max(self.radii().1 + self.ysp);
+        let Some(hit) = self.floor(world, env, down, self.ysp + 2.0, deepest + LIFT) else { return false };
+        if hit.dist > 0.0 || hit.dist < -deepest {
             return false;
         }
         self.pos.y += hit.dist * SCALE;
@@ -1091,6 +1249,22 @@ impl Sonic {
             self.spring(hit, events);
             return true;
         }
+        // Bouncing: back up off it, every move ready again.
+        if let Some(up) = self.bouncing.filter(|_| !self.hurt) {
+            if hit.ground.mass > 0.0 {
+                events.push(Event::Push { collider: hit.collider, at: hit.point, impulse: down * MASS * self.ysp });
+            }
+            let n = hit.normal;
+            (self.xsp, self.ysp) = (self.xsp + n.x * up, n.y * up);
+            self.bouncing = None;
+            self.bounced = true;
+            self.jumping = true;
+            self.used = 0;
+            events.push(Event::Bounce);
+            return true;
+        }
+        // A drop dash charged: off rolling as he lands.
+        let drop = self.drop_charge.filter(|&f| f >= moves::DROP_READY && !self.hurt).map(|_| self.drop_speed);
         // Ground speed from the landing, as in the guide.
         let deg = degrees(self.angle);
         let s = -self.angle.sin().signum();
@@ -1109,13 +1283,21 @@ impl Sonic {
             self.hurt = false;
             self.gsp = 0.0;
         }
-        self.land_moves();
+        self.land_moves(events);
         self.grounded = true;
         self.jumping = false;
         self.rolling = false;
         self.control_lock = 0;
         self.land_on(world, hit, events);
         events.push(Event::Land);
+        if let Some(speed) = drop {
+            // As in Sonic Mania: going his way, a quarter of his speed on
+            // top (up to half as much again); else the dash's own speed.
+            let f = self.facing;
+            self.gsp = if self.gsp * f > 0.0 { f * (self.gsp.abs() / 4.0 + speed).min(speed * 1.5) } else { f * speed };
+            self.rolling = true;
+            events.push(Event::Dash);
+        }
         true
     }
 }
@@ -1170,6 +1352,71 @@ mod tests {
         assert_eq!(s.poses(), ["spindash", "roll"]);
         assert_eq!((s.pose, s.pose_frames), ("spindash", 0), "a new pose starts its clock again");
         assert_eq!(s.pose_anim, s.anim);
+    }
+
+    #[test]
+    fn speed_carries_over_jumps_and_rolls_while_he_pushes_on() {
+        let w = world();
+        let right = Input { right: true, ..Input::default() };
+        // A jump at speed (from a slope, say) lands as fast as it left.
+        for start in [6.0f32, 9.0, 12.0] {
+            let mut s = standing(300.0);
+            (s.gsp, s.xsp) = (start, start);
+            s.frame(&w, &walls, Input { jump: true, jump_pressed: true, ..right }, None, 1.0);
+            while !s.grounded {
+                s.frame(&w, &walls, Input { jump: true, ..right }, None, 1.0);
+                assert!(s.xsp >= start - 0.01, "kept {start} in the air: {}", s.xsp);
+            }
+            assert!((s.gsp - start).abs() < 0.01, "lands at {start}: {}", s.gsp);
+        }
+        // Let go of the way he goes and the air slows him near the top.
+        let mut s = standing(300.0);
+        (s.gsp, s.xsp) = (9.0, 9.0);
+        s.frame(&w, &walls, Input { jump: true, jump_pressed: true, ..Input::default() }, None, 1.0);
+        run(&mut s, &w, &walls, Input { jump: true, ..Input::default() }, 30);
+        assert!(s.xsp < 8.0, "slowed: {}", s.xsp);
+        // Rolling while pushing on keeps the speed; let go and it slows.
+        let mut s = standing(300.0);
+        s.gsp = 8.0;
+        run(&mut s, &w, &walls, Input { down: true, ..right }, 1);
+        run(&mut s, &w, &walls, right, 120);
+        assert!(s.rolling && s.gsp > 7.9, "rolled on at {}", s.gsp);
+        run(&mut s, &w, &walls, Input::default(), 120);
+        assert!(s.gsp < 5.5, "slowed down rolling: {}", s.gsp);
+    }
+
+    #[test]
+    fn coming_down_on_a_corner_lands_on_it_and_never_slips_inside() {
+        let mut w = world();
+        // A block from x = 700 to 1100, its top at y = 680, deep below.
+        let ground = w.bodies.insert(RigidBodyBuilder::fixed());
+        let (cx, cy) = to_phys(900.0, 880.0);
+        let block = ColliderBuilder::cuboid(200.0 / PPM, 200.0 / PPM).translation(vector![cx, cy]);
+        w.colliders.insert_with_parent(block, ground, &mut w.bodies);
+        w.refresh_queries();
+        let inside = |s: &Sonic| s.pos.x > 702.0 && s.pos.y > 682.0;
+        // His middle just over the top, his feet below it, one foot over
+        // the block: he lands on its edge.
+        for (dx, above, xsp) in
+            [(-10.0, 8.0, 2.0), (-4.0, 8.0, 2.0), (2.0, 2.0, 2.0), (-12.0, 12.0, 2.0), (-4.0, 3.0, 6.0)]
+        {
+            let mut s = Sonic::new(vec2(700.0 + dx, 680.0 - above));
+            (s.grounded, s.xsp, s.ysp) = (false, xsp, 3.0);
+            for _ in 0..40 {
+                s.frame(&w, &walls, Input { right: true, ..Input::default() }, None, 1.0);
+                assert!(!inside(&s), "slipped into the block from {dx}, {above}: {:?}", s.pos);
+            }
+            assert!(s.grounded && (s.pos.y - (680.0 - 19.0 * SCALE)).abs() < 1.5, "on top: {:?}", s.pos);
+        }
+        // His middle below the top: the side of the block stops him, and
+        // he falls past it.
+        let mut s = Sonic::new(vec2(686.0, 690.0));
+        (s.grounded, s.xsp, s.ysp) = (false, 3.0, 2.0);
+        for _ in 0..40 {
+            s.frame(&w, &walls, Input { right: true, ..Input::default() }, None, 1.0);
+            assert!(!inside(&s), "went into the side: {:?}", s.pos);
+        }
+        assert!(s.pos.y > 760.0 && s.pos.x < 700.0, "down the side: {:?}", s.pos);
     }
 
     #[test]

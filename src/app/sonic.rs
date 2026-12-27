@@ -3,6 +3,7 @@
 //! by the camera, and picked up and thrown with the pointer.
 
 use super::*;
+use crate::audio::pack::Cue;
 use crate::audio::sfx::Sound;
 use crate::sonic::sheet::{Sheet, Sheets};
 use crate::sonic::{art, Character, Event, Ground, Input as Pad, Sonic, FPS, MASS, SCALE};
@@ -23,6 +24,9 @@ pub(super) struct SonicRun {
     pub rings: u32,
     /// Held by the pointer: where it was last frame.
     held: Option<Vec2>,
+    /// How long he has pushed at a wall that breaks or a monitor (s);
+    /// negative once he has been told how to get through.
+    stuck: f32,
 }
 
 impl App {
@@ -59,12 +63,17 @@ impl App {
     }
 
     pub(super) fn spawn_sonic(&mut self, at: Vec2) {
+        self.sonic_sheets_once();
+        let sonic = Sonic::as_character(at, self.s.character);
+        self.sonic = Some(SonicRun { sonic, acc: 0.0, jump: false, action: false, rings: 0, held: None, stuck: 0.0 });
+    }
+
+    /// The sprite sheets, the first time they are wanted.
+    pub(super) fn sonic_sheets_once(&mut self) {
         if !self.sonic_sheet_tried {
             self.sonic_sheet_tried = true;
             self.load_sonic_sheet();
         }
-        let sonic = Sonic::as_character(at, self.s.character);
-        self.sonic = Some(SonicRun { sonic, acc: 0.0, jump: false, action: false, rings: 0, held: None });
     }
 
     /// (Re)load the sprite sheets from the Sonic folder: the characters', and the objects'.
@@ -178,7 +187,9 @@ impl App {
         let bench = self.bench_frame();
         let (aw, ah) = self.arena();
         let floor = world.walls().floor.then_some(ah - WALL_T * PPM);
+        let targets = self.game.as_ref().map(|g| g.targets()).unwrap_or_default();
         let Some(run) = &mut self.sonic else { return };
+        run.sonic.targets = targets;
         let mut pad = Pad {
             left: key(KeyCode::Left) || gp.left(),
             right: key(KeyCode::Right) || gp.right(),
@@ -186,6 +197,7 @@ impl App {
             down: key(KeyCode::Down) || gp.down(),
             jump: (key(KeyCode::Space) && !shift) || gp.jump(),
             jump_pressed: run.jump || gp_jump,
+            action: (key(KeyCode::X) && !shift) || gp.held(crate::gamepad::Button::West),
             action_pressed: run.action || gp_action,
         };
         if locked {
@@ -216,6 +228,22 @@ impl App {
             run.sonic.ysp = run.sonic.ysp.min(0.0);
         }
         let s = run.sonic.clone();
+        // Pushing at a wall that breaks or a monitor and getting nowhere: say how.
+        let pushing = s.grounded && s.pushing;
+        let at_wall = pushing && self.game.as_ref().is_some_and(|g| g.things.at_wall(s.pos));
+        let at_monitor = pushing && self.game.as_ref().is_some_and(|g| g.at_monitor(s.pos));
+        if run.stuck >= 0.0 {
+            run.stuck = if at_wall || at_monitor { run.stuck + step } else { 0.0 };
+            if run.stuck > 1.0 {
+                run.stuck = -1.0;
+                let how = if at_wall {
+                    "Roll into the wall to break it: ↓ on the run, or ↓ + Space for a spin dash"
+                } else {
+                    "Jump on the monitor to open it (Space), or roll into it"
+                };
+                self.toasts.status("stuck", how);
+            }
+        }
         // Fell out of the world: back to the start (a level takes a life instead).
         if self.game.is_none()
             && (s.pos.x < -300.0 || s.pos.x > aw + 300.0 || s.pos.y > ah + 300.0 || s.pos.y < -1500.0)
@@ -230,13 +258,25 @@ impl App {
             }
         }
         self.sonic_events(&s, &events, step);
-        self.collect_rings(&s);
+        self.collect_rings(&s, step);
         if self.pan_last.is_none() && !s.dead {
             let screen = vec2(screen_width(), screen_height());
             // In a boss's arena the view holds still on it.
             let arena = self.game.as_ref().and_then(|g| g.arena());
             let target = arena.map_or(s.pos, |(l, r)| vec2((l + r) / 2.0, s.pos.y));
             self.camera.follow(target, screen, FOLLOW);
+        }
+    }
+
+    /// A ball thrown by a character in the sandbox: from `at` (world px)
+    /// at `vel` (px a second).
+    fn throw_ball(&mut self, at: Vec2, vel: Vec2) {
+        let m = Material { bounce: 0.6, friction: 0.4, ..Material::DEFAULT };
+        self.spawn_shape(Shape::Circle, (255, 200, 60), 22.0, at, false, m);
+        if let Some(o) = self.objects.last() {
+            if let Some(b) = self.world.bodies.get_mut(o.body) {
+                b.set_linvel(vector![vel.x / PPM, -vel.y / PPM], true);
+            }
         }
     }
 
@@ -269,23 +309,24 @@ impl App {
                         self.pad.rumble(0.6, 0.15);
                     }
                 }
-                Event::Jump => self.sound(Sound::Jump, s.pos, 0.5),
-                Event::Roll => self.sound(Sound::Dash, s.pos, 0.25),
+                Event::Jump => self.cue(Cue::Jump, s.pos, 0.5),
+                Event::Roll => self.cue(Cue::Roll, s.pos, 0.25),
                 Event::Rev => {
                     let rev = s.spindash.unwrap_or(0.0);
-                    self.sound(Sound::Rev, s.pos, 0.35 + rev * 0.04);
+                    self.cue(Cue::Rev, s.pos, 0.35 + rev * 0.04);
                 }
                 Event::Dash => {
-                    self.sound(Sound::Dash, s.pos, 0.6);
+                    self.cue(Cue::Dash, s.pos, 0.6);
                     self.pad.rumble(0.5, 0.2);
                 }
-                Event::Skid => self.sound(Sound::Skid, feet, 0.5),
+                Event::Skid => self.cue(Cue::Skid, feet, 0.5),
                 Event::Spring => {
                     self.spring_fired = Some((s.pos, get_time()));
-                    self.sound(Sound::Spring, s.pos, 0.6);
+                    self.cue(Cue::Spring, s.pos, 0.6);
                     self.pad.rumble(0.35, 0.12);
                 }
                 Event::Splash => {
+                    self.cue(Cue::Splash, s.pos, 0.5);
                     self.effects.splash(s.pos, 0.8);
                 }
                 Event::Flap => self.sound(Sound::Dash, s.pos, 0.15),
@@ -316,6 +357,66 @@ impl App {
                         self.effects.dust(feet, s.gsp.abs());
                     }
                 }
+                Event::DoubleJump => {
+                    self.cue(Cue::Jump, s.pos, 0.45);
+                    if self.s.effects {
+                        self.effects.dust(feet, 6.0);
+                    }
+                }
+                Event::AirDash => {
+                    self.sound(Sound::Dash, s.pos, 0.5);
+                    if self.s.effects {
+                        self.effects.sparks(s.pos, vec2(-s.facing, 0.0), 8.0);
+                    }
+                }
+                Event::Stomp => self.sound(Sound::Dash, s.pos, 0.4),
+                Event::Stomped => {
+                    self.sound(Sound::Hit { size: 120.0, hard: 0.3 }, feet, 0.7);
+                    self.pad.rumble(0.6, 0.15);
+                    if self.s.effects {
+                        self.effects.dust(feet, 10.0);
+                    }
+                    // The badniks on the ground close by are broken.
+                    if let Some(game) = self.game.as_mut() {
+                        let fx = game.shock(feet, 90.0);
+                        self.game_effects(fx);
+                    }
+                }
+                Event::Bounce => {
+                    self.sound(Sound::Spring, feet, 0.35);
+                    if self.s.effects {
+                        self.effects.dust(feet, 6.0);
+                    }
+                }
+                Event::InstaShield => {
+                    self.sound(Sound::Dash, s.pos, 0.5);
+                    if self.s.effects {
+                        self.effects.sparks(s.pos, vec2(0.0, -1.0), 10.0);
+                    }
+                }
+                Event::Boost => {
+                    self.sound(Sound::Dash, s.pos, 0.7);
+                    self.pad.rumble(0.4, 0.2);
+                    if self.s.effects {
+                        self.effects.sparks(s.pos, vec2(-s.facing, 0.0), 14.0);
+                    }
+                }
+                Event::WallJump { side } => {
+                    self.sound(Sound::Jump, s.pos, 0.5);
+                    if self.s.effects {
+                        self.effects.dust(s.pos + vec2(side * s.radii().0 * SCALE, 0.0), 6.0);
+                    }
+                }
+                Event::Shoot { from, dir, speed } => {
+                    self.sound(Sound::Shot, from, 0.5);
+                    let vel = vec2(dir * speed, 0.0) * SCALE * FPS;
+                    if let Some(game) = self.game.as_mut() {
+                        game.throw(from, vel);
+                    } else {
+                        // In the sandbox it is a ball, thrown.
+                        self.throw_ball(from, vel);
+                    }
+                }
             }
         }
         if s.skidding && self.s.effects && rand::gen_range(0.0, 1.0) < step * 30.0 {
@@ -326,7 +427,17 @@ impl App {
         }
     }
 
-    fn collect_rings(&mut self, s: &Sonic) {
+    fn collect_rings(&mut self, s: &Sonic, step: f32) {
+        // A ring magnet pulls the rings close by in.
+        if s.kit.magnet && !s.dead {
+            let pull = crate::sonic::MAGNET_PULL * SCALE * FPS * step;
+            for r in &mut self.rings {
+                let to = s.pos - *r;
+                if to.length() < crate::sonic::MAGNET * SCALE {
+                    *r += to.clamp_length_max(pull);
+                }
+            }
+        }
         let (wr, hr) = s.radii();
         let reach = vec2(wr * SCALE + 10.0, hr * SCALE + 10.0);
         let (got, left): (Vec<Vec2>, Vec<Vec2>) = std::mem::take(&mut self.rings)
@@ -341,7 +452,7 @@ impl App {
             }
         }
         if let Some(at) = got.first() {
-            self.sound(Sound::Ring, *at, 0.5);
+            self.cue(Cue::Ring, *at, 0.5);
             if let Some(run) = &mut self.sonic {
                 run.rings += got.len() as u32;
             }
@@ -405,6 +516,8 @@ impl App {
                 Some(sheet) => sheet.draw(&run.sonic),
                 None => art::draw(&run.sonic),
             }
+            art::move_effects(&run.sonic, get_time() as f32);
+            art::boost_gauge(&run.sonic);
         }
     }
 

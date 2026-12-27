@@ -27,8 +27,8 @@ const SWING_PERIOD: f32 = 3.4;
 /// A ledge crumbles this long after it is stood on, a column after the
 /// next as they go away from where; it comes back this long after, once
 /// the character is this far away.
-const CRUMBLE_DELAY: f32 = 0.35;
-const CRUMBLE_EACH: f32 = 0.06;
+const CRUMBLE_DELAY: f32 = 0.5;
+const CRUMBLE_EACH: f32 = 0.1;
 const LEDGE_BACK: f32 = 5.0;
 const LEDGE_AWAY: f32 = 500.0;
 /// Pieces falling (world px/s²) and how long they are seen.
@@ -355,9 +355,8 @@ impl Things {
         }
     }
 
-    /// Everything moved `dx` px to the left (infinite world).
-    pub fn shift(&mut self, dx: f32) {
-        let d = vec2(dx, 0.0);
+    /// Everything moved by `-d` px (the world's origin moved by `d`).
+    pub fn shift(&mut self, d: Vec2) {
         for b in &mut self.bridges {
             for l in &mut b.logs {
                 l.2 -= d;
@@ -376,8 +375,9 @@ impl Things {
             w.pos -= d;
         }
         for s in &mut self.spike_logs {
-            s.x0 -= dx;
-            s.x1 -= dx;
+            s.x0 -= d.x;
+            s.x1 -= d.x;
+            s.top -= d.y;
         }
         for r in &mut self.rocks {
             r.pos -= d;
@@ -487,6 +487,11 @@ impl Things {
     pub fn is_wall(&self, collider: ColliderHandle) -> bool {
         self.walls.iter().any(|w| w.collider == collider)
     }
+
+    /// A breakable wall stands right in front of someone at `pos`.
+    pub fn at_wall(&self, pos: Vec2) -> bool {
+        self.walls.iter().any(|w| (w.pos.x - pos.x).abs() < WALL.x / 2.0 + 30.0 && (w.pos.y - pos.y).abs() < WALL.y)
+    }
 }
 
 #[cfg(test)]
@@ -538,7 +543,12 @@ mod tests {
         let col = th.ledges[0].columns[1].body.unwrap().1;
         s.on = Some(col);
         th.step(&mut w, &s, 1.0 / 60.0);
-        for _ in 0..40 {
+        // Not at once: running on, the character keeps ahead of it.
+        for _ in 0..20 {
+            th.step(&mut w, &s, 1.0 / 60.0);
+        }
+        assert!(th.ledges[0].columns.iter().all(|c| c.body.is_some()));
+        for _ in 0..30 {
             th.step(&mut w, &s, 1.0 / 60.0);
         }
         assert!(th.ledges[0].columns.iter().all(|c| c.body.is_none() && c.falling.is_some()));

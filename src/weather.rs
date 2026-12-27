@@ -150,14 +150,14 @@ impl Sky {
         Particle { pos, vel, size, phase: gen_range(0.0, std::f32::consts::TAU) }
     }
 
-    /// Move everything `dx` px to the left (the world shifted).
-    pub fn shift(&mut self, dx: f32) {
+    /// Move everything by `-d` px (the world shifted).
+    pub fn shift(&mut self, d: Vec2) {
         for p in &mut self.particles {
-            p.pos.x -= dx;
+            p.pos -= d;
         }
         if let Some(b) = &mut self.bolt {
             for p in &mut b.points {
-                p.x -= dx;
+                *p -= d;
             }
         }
     }
